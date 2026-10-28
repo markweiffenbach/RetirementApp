@@ -23,6 +23,8 @@ final class PlanStore {
     private(set) var isLoading = false
     var errorMessage: String?
     var showNominal = false
+    /// Per „Öffnen mit“ empfangene Datei, die nach dem Entsperren importiert wird.
+    var pendingImport: URL?
 
     var savedScenarios: [SavedScenario] = [] {
         didSet { persistScenarios() }
@@ -63,6 +65,13 @@ final class PlanStore {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// iOS legt per „Öffnen mit“ empfangene Dateien als Kopie im Ordner „Inbox“ ab – nach dem Import löschen,
+    /// damit keine ungeschützte Kopie liegen bleibt.
+    func removeInboxCopy(_ url: URL) {
+        guard url.path.contains("/Inbox/") else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 
     private func apply(data: Data) async throws {

@@ -48,16 +48,20 @@ public struct PlanData: Sendable {
     public let updatesLog: [UpdateLogEntry]
     /// Von Excel berechnetes reales Endkapital je Jahr (Blatt „Simulation (real)“), zur Plausibilisierung.
     public let excelRealCapital: [Int: Double]
+    /// Alle Diagramme der Excel-Datei mit den zuletzt gespeicherten Werten, in Blatt-Reihenfolge.
+    public let charts: [ChartModel]
     public let importedAt: Date
 
     public init(personA: String, personB: String, parameters: [String: CellValue], inputs: [InputItem],
-                updatesLog: [UpdateLogEntry], excelRealCapital: [Int: Double], importedAt: Date) {
+                updatesLog: [UpdateLogEntry], excelRealCapital: [Int: Double], charts: [ChartModel] = [],
+                importedAt: Date) {
         self.personA = personA
         self.personB = personB
         self.parameters = parameters
         self.inputs = inputs
         self.updatesLog = updatesLog
         self.excelRealCapital = excelRealCapital
+        self.charts = charts
         self.importedAt = importedAt
     }
 
@@ -95,9 +99,10 @@ public enum PlanImporter {
         let inputs = (try? readInputs(workbook)) ?? []
         let updates = (try? readUpdatesLog(workbook)) ?? []
         let excelCapital = (try? readExcelCapital(workbook)) ?? [:]
+        let charts = ExcelChartReader.charts(in: workbook)
 
         let data = PlanData(personA: personA, personB: personB, parameters: parameters, inputs: inputs,
-                            updatesLog: updates, excelRealCapital: excelCapital, importedAt: Date())
+                            updatesLog: updates, excelRealCapital: excelCapital, charts: charts, importedAt: Date())
         _ = try ModelInputs(plan: data) // prüft, ob alle benötigten Werte vorhanden sind
         return data
     }

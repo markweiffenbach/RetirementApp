@@ -94,7 +94,8 @@ enum Fixtures {
         <row r="6"><c r="A6"><v>46000</v></c><c r="B6" t="inlineStr"><is><t>InitialCapital</t></is></c><c r="C6"><v>200000</v></c></row>
         """
 
-        let simRows = (0..<3).map { offset in
+        let header = "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>Jahr</t></is></c><c r=\"P1\" t=\"inlineStr\"><is><t>Depot real</t></is></c><c r=\"R1\" t=\"inlineStr\"><is><t>Szenario A</t></is></c><c r=\"S1\"><v>5</v></c></row><row r=\"6\"><c r=\"R6\" t=\"inlineStr\"><is><t>Szenario B</t></is></c><c r=\"S6\"><v>7</v></c></row>"
+        let simRows = header + (0..<3).map { offset in
             "<row r=\"\(offset + 2)\"><c r=\"A\(offset + 2)\"><v>\(2026 + offset)</v></c><c r=\"P\(offset + 2)\"><v>\(1000 * (offset + 1))</v></c></row>"
         }.joined()
 
@@ -120,6 +121,58 @@ enum Fixtures {
         let shared = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
             + sharedStrings.map { "<si><t>\($0)</t></si>" }.joined() + "</sst>"
 
+        let sheetRels = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>
+        </Relationships>
+        """
+        let drawingRels = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/>
+        <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart2.xml"/>
+        </Relationships>
+        """
+        // Diagramm 2 liegt weiter oben auf dem Blatt und muss daher zuerst kommen
+        let drawing = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+        <xdr:oneCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:row>30</xdr:row></xdr:from><xdr:graphicFrame><a:graphic><a:graphicData><c:chart r:id="rId1"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:oneCellAnchor>
+        <xdr:oneCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:row>5</xdr:row></xdr:from><xdr:graphicFrame><a:graphic><a:graphicData><c:chart r:id="rId2"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:oneCellAnchor>
+        </xdr:wsDr>
+        """
+        let comboChart = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart>
+        <c:title><c:tx><c:rich><a:p><a:r><a:t>Wie wird der Bedarf gedeckt?</a:t></a:r></a:p></c:rich></c:tx></c:title>
+        <c:plotArea>
+        <c:barChart><c:barDir val="col"/><c:grouping val="stacked"/>
+        <c:ser><c:tx><c:strRef><c:f>'Simulation (real)'!$P$1</c:f></c:strRef></c:tx><c:spPr><a:solidFill><a:srgbClr val="7f8ea5"/></a:solidFill></c:spPr>
+        <c:cat><c:numRef><c:f>'Simulation (real)'!$A$2:$A$6</c:f></c:numRef></c:cat><c:val><c:numRef><c:f>'Simulation (real)'!$P$2:$P$6</c:f></c:numRef></c:val></c:ser>
+        <c:axId val="1"/><c:axId val="2"/></c:barChart>
+        <c:lineChart><c:grouping val="standard"/>
+        <c:ser><c:tx><c:v>Depot</c:v></c:tx><c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="7C44AA"/></a:solidFill><a:prstDash val="dash"/></a:ln></c:spPr>
+        <c:cat><c:numRef><c:f>'Simulation (real)'!$A$2:$A$6</c:f></c:numRef></c:cat><c:val><c:numRef><c:f>'Simulation (real)'!$P$2:$P$6</c:f></c:numRef></c:val></c:ser>
+        <c:axId val="3"/><c:axId val="4"/></c:lineChart>
+        <c:catAx><c:axId val="1"/><c:axPos val="b"/><c:title><c:tx><c:rich><a:p><a:r><a:t>Jahr</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx>
+        <c:valAx><c:axId val="2"/><c:axPos val="l"/><c:title><c:tx><c:rich><a:p><a:r><a:t>€ pro Jahr</a:t></a:r></a:p></c:rich></c:tx></c:title></c:valAx>
+        <c:catAx><c:axId val="3"/><c:delete val="1"/><c:axPos val="b"/></c:catAx>
+        <c:valAx><c:axId val="4"/><c:axPos val="r"/></c:valAx>
+        </c:plotArea></c:chart></c:chartSpace>
+        """
+        let categoryChart = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart>
+        <c:title><c:tx><c:rich><a:p><a:r><a:t>Depot je Szenario</a:t></a:r></a:p></c:rich></c:tx></c:title>
+        <c:plotArea><c:barChart><c:grouping val="clustered"/>
+        <c:ser><c:tx><c:v>Wert</c:v></c:tx><c:cat><c:strRef><c:f>'Simulation (real)'!$R$1:$R$6</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>'Simulation (real)'!$S$1:$S$6</c:f></c:numRef></c:val></c:ser>
+        <c:ser><c:tx><c:v>Wert</c:v></c:tx><c:cat><c:strRef><c:f>'Simulation (real)'!$R$1:$R$6</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>'Simulation (real)'!$S$1:$S$6</c:f></c:numRef></c:val></c:ser>
+        <c:axId val="1"/><c:axId val="2"/></c:barChart>
+        <c:catAx><c:axId val="1"/><c:axPos val="b"/></c:catAx><c:valAx><c:axId val="2"/><c:axPos val="l"/></c:valAx>
+        </c:plotArea></c:chart></c:chartSpace>
+        """
+
         let archive = try Archive(data: Data(), accessMode: .create, pathEncoding: nil)
         let parts: [(String, String)] = [
             ("xl/workbook.xml", workbook),
@@ -127,7 +180,12 @@ enum Fixtures {
             ("xl/sharedStrings.xml", shared),
             ("xl/worksheets/sheet1.xml", sheetXML(assumptionRows)),
             ("xl/worksheets/sheet2.xml", sheetXML(log)),
-            ("xl/worksheets/sheet3.xml", sheetXML(simRows))
+            ("xl/worksheets/sheet3.xml", sheetXML(simRows)),
+            ("xl/worksheets/_rels/sheet3.xml.rels", sheetRels),
+            ("xl/drawings/drawing1.xml", drawing),
+            ("xl/drawings/_rels/drawing1.xml.rels", drawingRels),
+            ("xl/charts/chart1.xml", comboChart),
+            ("xl/charts/chart2.xml", categoryChart)
         ]
         for (path, content) in parts {
             let data = Data(content.utf8)

@@ -208,7 +208,12 @@ struct StressTestView: View {
 
         Form {
             Section {
-                CapitalChart(result: crash, comparison: base, comparisonLabel: "Ohne Crash", mainLabel: "Mit Crash")
+                ChartCard(model: ChartFactory.comparison(title: "Depotverlauf mit und ohne Crash (real, €)", [
+                    (name: "Mit Crash", color: "C00000", dash: .solid, result: crash),
+                    (name: "Ohne Crash", color: "2E75B6", dash: .dashed, result: base)
+                ]), subtitle: "live berechnet")
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                .listRowBackground(Color.clear)
                 LabeledContent("Depot am Ende mit Crash", value: Fmt.compact(crash.endCapital))
                 LabeledContent("Depot am Ende ohne Crash", value: Fmt.compact(base.endCapital))
                 LabeledContent("Ergebnis", value: crash.isFeasible ? "Plan trägt weiterhin"

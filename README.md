@@ -13,13 +13,21 @@ auf dem iPhone importiert und verlässt das Gerät nie.
 
 | Reiter | Inhalt |
 | --- | --- |
-| **Übersicht** | Ampel „Plan trägt?“, Kennzahlen (Depot heute, bei Arbeitsende, am Ende, frühestes Arbeitsende, Netto-Renten), Depotverlauf, Einkommensquellen gegenüber dem Bedarf, Zeitstrahl aller Ereignisse |
+| **Übersicht** | Ampel „Plan trägt?“, Kennzahlen, **alle Diagramme aus deinem Excel-Dashboard** (z. B. „Wie wird der Bedarf gedeckt?“) originalgetreu nachgezeichnet, Zeitstrahl aller Ereignisse |
 | **Was wäre wenn** | Regler für Arbeitsende, Rente mit 63/67 je Person, Rendite, Inflation, Bedarf, Sparrate und Depotwert. Alles wird live neu berechnet und mit der Excel-Basis verglichen. Szenarien lassen sich speichern. |
 | **Analysen** | Frühestes machbares Arbeitsende (wie Blatt *RetirementFinder*), alle 4 Kombinationen 63/67, Stresstest Börsencrash (wie *Szenario-Vergleich*), Monte-Carlo-Simulation mit Erfolgswahrscheinlichkeit und Bandbreiten, gespeicherte Szenarien |
 | **Jahre** | Jahr-für-Jahr-Tabelle mit Detailansicht (Einnahmen, Bedarf inkl. PKV, Entnahmen, Abgeltungsteuer, Gewinnanteil) |
 | **Daten** | Renten-Bausteine, Updates-Log, alle Eingaben mit Hinweisen, Abgleich App ↔ Excel, neue Version importieren, alles löschen |
 
 Alle Beträge lassen sich in **heutigen €** (real) oder **nominal** anzeigen.
+
+### Diagramme
+
+Die App liest die Diagramme direkt aus der Excel-Datei (Titel, Achsen, Farben, Strichart, gestapelte
+Balken, zweite y-Achse) und zeichnet sie mit den dort gespeicherten Werten nach – in der Reihenfolge
+wie auf dem Blatt. Neue Diagramme in Excel erscheinen nach dem nächsten Import automatisch in der App.
+Antippen und Ziehen zeigt die Werte eines Jahres; der Pfeil oben rechts öffnet das Diagramm im Vollbild
+(auch quer). Die Live-Grafiken unter „Was wäre wenn“ verwenden denselben Aufbau.
 
 ### Wie die App rechnet
 
@@ -98,6 +106,10 @@ Developer-Account hält sie ein Jahr.
    Falls Drive dort fehlt: in der Dateien-App unter *… → Bearbeiten* aktivieren.
 3. Nach Änderungen in Excel die Datei speichern und in der App unter **Daten → Neue Version
    importieren** erneut laden.
+
+**Direkt aus Google Sheets:** In der Google-Sheets-App die Tabelle öffnen → **⋮ → Teilen und
+exportieren → Kopie senden → Microsoft Excel (.xlsx)** → im Teilen-Menü **Rente** wählen. Die App
+importiert die Datei nach dem Entsperren und löscht die temporäre Kopie wieder.
 
 Jedes iPhone hat seine eigene, lokal verschlüsselte Kopie. Es gibt keine Synchronisation über
 fremde Server.

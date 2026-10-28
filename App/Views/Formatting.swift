@@ -20,6 +20,28 @@ enum Fmt {
         return euro(value)
     }
 
+    /// Achsenbeschriftung: „1,5 Mio.“, „250 Tsd.“, „0“.
+    static func axis(_ value: Double) -> String {
+        let magnitude = abs(value)
+        if magnitude >= 1_000_000 {
+            let digits = magnitude >= 10_000_000 || (value / 1_000_000).rounded() == value / 1_000_000 ? 0 : 1
+            return (value / 1_000_000).formatted(.number.precision(.fractionLength(digits)).locale(locale)) + " Mio."
+        }
+        if magnitude >= 1_000 {
+            return (value / 1_000).formatted(.number.precision(.fractionLength(0)).locale(locale)) + " Tsd."
+        }
+        return value.formatted(.number.precision(.fractionLength(0)).locale(locale))
+    }
+
+    /// „Schöne“ Achsenwerte (1-2-5-Raster) von 0 bis zum Maximum.
+    static func niceTicks(upTo maximum: Double, count: Int = 5) -> [Double] {
+        guard maximum > 0 else { return [0] }
+        let raw = maximum / Double(count)
+        let power = pow(10, floor(log10(raw)))
+        let step = [1.0, 2, 2.5, 5, 10].map { $0 * power }.first { $0 >= raw } ?? raw
+        return stride(from: 0.0, through: maximum + step * 0.01, by: step).map { $0 }
+    }
+
     static func percent(_ value: Double, digits: Int = 1) -> String {
         value.formatted(.percent.precision(.fractionLength(digits)).locale(locale))
     }

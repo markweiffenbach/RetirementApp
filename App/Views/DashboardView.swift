@@ -50,12 +50,13 @@ struct DashboardView: View {
                            detail: "pro Monat + PKV", systemImage: "cart.fill", tint: .orange)
             }
 
-            GroupBox("Depotverlauf (\(store.valueSuffix))") {
-                CapitalChart(result: result)
-            }
+            ExcelChartsSection()
 
-            GroupBox("Woher kommt das Geld?") {
-                IncomeChart(result: result)
+            if store.plan?.charts.isEmpty ?? true {
+                // Datei ohne Diagramme: gleiche Darstellung, live aus der App-Rechnung
+                ChartCard(model: ChartFactory.capital(result), subtitle: "berechnet von der App")
+                ChartCard(model: ChartFactory.coverage(result, personA: store.personA, personB: store.personB),
+                          subtitle: "berechnet von der App", height: 320)
             }
 
             GroupBox("Zeitstrahl") {
@@ -71,6 +72,39 @@ struct DashboardView: View {
                     AssumptionRow(label: "ETF-Sparrate", value: Fmt.euro(scenario.etfMonthly) + " / Monat")
                     AssumptionRow(label: "Rente \(store.personA)", value: Fmt.choice(scenario.personA67))
                     AssumptionRow(label: "Rente \(store.personB)", value: Fmt.choice(scenario.personB67))
+                }
+            }
+        }
+    }
+}
+
+/// Alle Diagramme aus der Excel-Datei, gruppiert nach Tabellenblatt (Dashboard zuerst).
+struct ExcelChartsSection: View {
+    @Environment(PlanStore.self) private var store
+
+    private var groups: [(sheet: String, charts: [ChartModel])] {
+        let charts = store.plan?.charts ?? []
+        var order: [String] = []
+        var bySheet: [String: [ChartModel]] = [:]
+        for chart in charts {
+            let sheet = chart.sheet ?? "Excel"
+            if bySheet[sheet] == nil { order.append(sheet) }
+            bySheet[sheet, default: []].append(chart)
+        }
+        let ordered = order.filter { $0 == "Dashboard" } + order.filter { $0 != "Dashboard" }
+        return ordered.map { ($0, bySheet[$0] ?? []) }
+    }
+
+    var body: some View {
+        ForEach(groups, id: \.sheet) { group in
+            VStack(alignment: .leading, spacing: 12) {
+                Label(group.sheet == "Dashboard" ? "Dein Excel-Dashboard" : "Excel: \(group.sheet)",
+                      systemImage: "tablecells")
+                    .font(.headline)
+                    .padding(.top, 4)
+                ForEach(group.charts) { chart in
+                    ChartCard(model: chart, subtitle: "aus der Excel-Datei · Stand \(Fmt.date(store.plan?.importedAt ?? Date()))",
+                              height: chart.hasBars && chart.categories.count > 12 ? 320 : 260)
                 }
             }
         }

@@ -151,6 +151,20 @@ final class SimulatorTests: XCTestCase {
         }
     }
 
+    func testCoverageChartMatchesSimulation() throws {
+        let m = try Fixtures.inputs()
+        let result = Simulator.run(m, scenario: m.baseScenario)
+        let chart = ChartFactory.coverage(result, personA: "Alex", personB: "Kim")
+        XCTAssertEqual(chart.categories.count, result.rows.count)
+        XCTAssertEqual(chart.series.filter { $0.kind == .bar }.count, 6)
+        XCTAssertTrue(chart.hasSecondaryAxis)
+        // Gestapelte Einnahmen + Entnahme decken Bedarf + Sparrate ab (Überschüsse fließen ins Depot)
+        for (index, row) in result.rows.enumerated() {
+            let stacked = chart.series.filter { $0.kind == .bar }.compactMap { $0.value(at: index) }.reduce(0, +)
+            XCTAssertGreaterThanOrEqual(stacked + 0.01, row.need + row.etfContribution)
+        }
+    }
+
     func testValidationDetectsMatch() throws {
         let m = try Fixtures.inputs()
         let result = Simulator.run(m, scenario: m.baseScenario)
@@ -203,6 +217,48 @@ final class XLSXTests: XCTestCase {
         XCTAssertEqual(inputs.workStopYear, 2035)
         XCTAssertTrue(inputs.personB.choose67)
         XCTAssertFalse(inputs.personA.choose67)
+    }
+
+    func testReadsChartsFromWorkbook() throws {
+        let plan = try PlanImporter.load(data: Fixtures.xlsx(parameters: Fixtures.parameters()))
+        XCTAssertEqual(plan.charts.map(\.title), ["Depot je Szenario", "Wie wird der Bedarf gedeckt?"])
+
+        let combo = plan.charts[1]
+        XCTAssertEqual(combo.sheet, "Simulation (real)")
+        XCTAssertEqual(combo.xAxisTitle, "Jahr")
+        XCTAssertEqual(combo.yAxisTitle, "€ pro Jahr")
+        XCTAssertTrue(combo.stackedBars)
+        // Kategorien ohne Werte am Ende (Zeilen 5–6) werden entfernt
+        XCTAssertEqual(combo.categories, ["2026", "2027", "2028"])
+        XCTAssertEqual(combo.series.count, 2)
+
+        let bar = combo.series[0]
+        XCTAssertEqual(bar.name, "Depot real")
+        XCTAssertEqual(bar.kind, .bar)
+        XCTAssertEqual(bar.colorHex, "7F8EA5")
+        XCTAssertFalse(bar.secondaryAxis)
+        XCTAssertEqual(bar.values, [1000, 2000, 3000])
+
+        let line = combo.series[1]
+        XCTAssertEqual(line.name, "Depot")
+        XCTAssertEqual(line.kind, .line)
+        XCTAssertEqual(line.dash, .dashed)
+        XCTAssertEqual(line.lineWidth, 2.25, accuracy: 0.001)
+        XCTAssertTrue(line.secondaryAxis)
+
+        let categories = plan.charts[0]
+        XCTAssertFalse(categories.stackedBars)
+        XCTAssertEqual(categories.categories, ["Szenario A", "", "", "", "", "Szenario B"])
+        XCTAssertEqual(categories.series[0].values.compactMap { $0 }, [5, 7])
+        XCTAssertNotEqual(categories.series[0].name, categories.series[1].name, "doppelte Namen werden eindeutig gemacht")
+    }
+
+    func testCellRangeAndPathResolution() {
+        let range = CellRange(formula: "'Dashboard-Daten'!$D$4:$D$6")
+        XCTAssertEqual(range?.sheet, "Dashboard-Daten")
+        XCTAssertEqual(range?.addresses.map(\.string), ["D4", "D5", "D6"])
+        XCTAssertEqual(XLSXWorkbook.resolve(target: "../charts/chart1.xml", relativeTo: "xl/drawings"), "xl/charts/chart1.xml")
+        XCTAssertEqual(XLSXWorkbook.resolve(target: "/xl/media/a.png", relativeTo: "xl/drawings"), "xl/media/a.png")
     }
 
     func testRejectsNonXLSX() {

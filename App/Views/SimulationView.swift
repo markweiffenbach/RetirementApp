@@ -52,9 +52,19 @@ struct SimulationView: View {
         Form {
             Section {
                 ScenarioSummary(result: result, base: base)
-                CapitalChart(result: result, comparison: base)
-                    .padding(.vertical, 4)
             }
+
+            Section {
+                ChartCard(model: ChartFactory.comparison(title: "Depotverlauf: dein Szenario vs. Excel-Basis (real, €)", [
+                    (name: "Dein Szenario", color: "2F5597", dash: .solid, result: result),
+                    (name: "Excel-Basis", color: "7F7F7F", dash: .dashed, result: base)
+                ]), subtitle: "live berechnet")
+                ChartCard(model: ChartFactory.coverage(result, personA: store.personA, personB: store.personB,
+                                                       title: "Wie wird der Bedarf gedeckt? – dein Szenario (real, € pro Jahr)"),
+                          subtitle: "live berechnet", height: 320)
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+            .listRowBackground(Color.clear)
 
             Section("Arbeitsende & Rente") {
                 Stepper(value: binding(\.workStopYear, scenario), in: inputs.startYear...(inputs.startYear + 24)) {

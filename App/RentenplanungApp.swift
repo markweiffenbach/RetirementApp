@@ -42,7 +42,22 @@ struct RootView: View {
         .task(id: lock.isUnlocked) {
             if lock.isUnlocked { await store.loadStoredPlan() }
         }
+        .onOpenURL { url in
+            // Datei über „Öffnen mit“ / „Kopie senden“ erhalten – Import erst nach dem Entsperren
+            store.pendingImport = url
+        }
+        .task(id: PendingImportTrigger(unlocked: lock.isUnlocked, url: store.pendingImport)) {
+            guard lock.isUnlocked, let url = store.pendingImport else { return }
+            await store.importWorkbook(from: url)
+            store.removeInboxCopy(url)
+            store.pendingImport = nil
+        }
     }
+}
+
+private struct PendingImportTrigger: Equatable {
+    let unlocked: Bool
+    let url: URL?
 }
 
 struct PrivacyShield: View {
