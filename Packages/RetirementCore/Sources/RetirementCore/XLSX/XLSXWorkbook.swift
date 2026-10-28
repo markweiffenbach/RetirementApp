@@ -2,7 +2,7 @@ import Foundation
 import ZIPFoundation
 
 /// Ein Zellwert, wie er (zuletzt von Excel berechnet) in der Datei gespeichert ist.
-public enum CellValue: Equatable, Codable, Sendable {
+public enum CellValue: Hashable, Codable, Sendable {
     case number(Double)
     case string(String)
     case bool(Bool)
@@ -86,7 +86,7 @@ public struct CellAddress: Hashable, Sendable {
         var result = ""
         while number > 0 {
             let remainder = (number - 1) % 26
-            result = String(UnicodeScalar(UInt8(65 + remainder))) + result
+            result = String(Character(Unicode.Scalar(UInt8(65 + remainder)))) + result
             number = (number - 1) / 26
         }
         return result

@@ -76,7 +76,7 @@ extension View {
     }
 }
 
-private struct WorkbookImporter: ViewModifier {
+struct WorkbookImporter: ViewModifier {
     @Environment(PlanStore.self) private var store
     @Binding var isPresented: Bool
 
