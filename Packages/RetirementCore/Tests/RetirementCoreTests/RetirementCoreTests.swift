@@ -1,0 +1,211 @@
+import XCTest
+@testable import RetirementCore
+
+final class TaxTariffTests: XCTestCase {
+    func testNoTaxBelowBasicAllowance() throws {
+        let tariff = try Fixtures.inputs().tariff
+        XCTAssertEqual(tariff.splittingTax(2 * 12_348), 0)
+    }
+
+    func testTariffIsContinuousAtZoneBorders() throws {
+        let tariff = try Fixtures.inputs().tariff
+        for border in [tariff.zone1End, tariff.zone2End] {
+            let below = tariff.splittingTax(2 * border - 0.02)
+            let above = tariff.splittingTax(2 * border + 0.02)
+            XCTAssertEqual(below, above, accuracy: 5, "Sprung an Zonengrenze \(border)")
+        }
+    }
+
+    func testTaxIsMonotonic() throws {
+        let tariff = try Fixtures.inputs().tariff
+        var previous = -1.0
+        for income in stride(from: 0.0, through: 700_000, by: 5_000) {
+            let tax = tariff.splittingTax(income)
+            XCTAssertGreaterThanOrEqual(tax, previous)
+            previous = tax
+        }
+    }
+}
+
+final class SimulatorTests: XCTestCase {
+    func testFirstYearMatchesHandCalculation() throws {
+        let m = try Fixtures.inputs()
+        let result = Simulator.run(m, scenario: m.baseScenario)
+        let first = try XCTUnwrap(result.rows.first)
+        // Erwerbsphase: Netto 4.500 €/Monat = 54.000 €; Bedarf 30.000 €; Sparrate 6.000 € → Überschuss 18.000 €
+        XCTAssertEqual(first.totalIncome, 54_000, accuracy: 0.001)
+        XCTAssertEqual(first.extraContribution, 18_000, accuracy: 0.001)
+        XCTAssertEqual(first.withdrawal, 0)
+        let real = 1.05 / 1.02 - 1
+        XCTAssertEqual(first.endCapital, (200_000 + 6_000 + 18_000) * (1 + real), accuracy: 0.001)
+        XCTAssertEqual(result.rows.count, 2070 - 2026 + 1)
+    }
+
+    func testCostBasisIsDeflatedInRealTerms() throws {
+        let m = try Fixtures.inputs()
+        let result = Simulator.run(m, scenario: m.baseScenario)
+        let first = result.rows[0]
+        let second = result.rows[1]
+        let expectedFirstEndBasis = 200_000 * 0.8 + first.etfContribution + first.extraContribution
+        XCTAssertEqual(second.costBasis, expectedFirstEndBasis / 1.02, accuracy: 0.001)
+    }
+
+    func testWithdrawalIncludesCapitalGainsTax() throws {
+        var m = try Fixtures.inputs()
+        m.initialCostBasisRatio = 0.2
+        var s = m.baseScenario
+        s.workStopYear = 2027
+        let result = Simulator.run(m, scenario: s)
+        let row = try XCTUnwrap(result.rows.first { $0.withdrawal > 10_000 })
+        XCTAssertGreaterThan(row.grossWithdrawal, row.withdrawal)
+        let taxable = row.grossWithdrawal * row.gainRatio * (1 - m.partialExemption) - m.saverAllowance
+        XCTAssertEqual(row.taxPaid, taxable * m.effectiveCapitalGainsTax, accuracy: 0.01)
+    }
+
+    func testEarlierPensionHasDeduction() throws {
+        let m = try Fixtures.inputs()
+        var s = m.baseScenario
+        s.personA67 = false
+        let early = DerivedValues(inputs: m, scenario: s)
+        s.personA67 = true
+        let regular = DerivedValues(inputs: m, scenario: s)
+        XCTAssertEqual(early.accessFactorA, 1 - 0.003 * 48, accuracy: 1e-9)
+        XCTAssertEqual(regular.accessFactorA, 1)
+        XCTAssertLessThan(early.statutoryA, regular.statutoryA)
+        XCTAssertEqual(early.pensionStartA, 2038)
+        XCTAssertEqual(regular.pensionStartA, 2042)
+    }
+
+    func testAZKReleaseOnlyFromMinimumAge() throws {
+        let m = try Fixtures.inputs()
+        var s = m.baseScenario
+        s.workStopYear = 2030 // Alter 55 → Störfall: Einmalzahlung im letzten Gehaltsjahr
+        let early = Simulator.run(m, scenario: s)
+        XCTAssertFalse(early.derived.azkReleaseAllowed)
+        XCTAssertGreaterThan(early.row(2029)?.azk ?? 0, 0)
+        XCTAssertEqual(early.row(2030)?.azk ?? -1, 0)
+
+        s.workStopYear = 2034 // Alter 59 → monatliche Freistellung über 3 Jahre
+        let late = Simulator.run(m, scenario: s)
+        XCTAssertTrue(late.derived.azkReleaseAllowed)
+        XCTAssertEqual(late.rows.filter { $0.azk > 0 }.map(\.year), [2034, 2035, 2036])
+    }
+
+    func testHigherReturnNeverHurts() throws {
+        let m = try Fixtures.inputs()
+        var s = m.baseScenario
+        s.nominalReturn = 0.03
+        let low = Simulator.run(m, scenario: s)
+        s.nominalReturn = 0.07
+        let high = Simulator.run(m, scenario: s)
+        XCTAssertGreaterThan(high.endCapital, low.endCapital)
+    }
+
+    func testStressTestReducesCapital() throws {
+        let m = try Fixtures.inputs()
+        var s = m.baseScenario
+        let base = Simulator.run(m, scenario: s)
+        s.stress = StressTest(startYear: 2035, duration: 3, crashReturn: -0.2)
+        let crash = Simulator.run(m, scenario: s)
+        XCTAssertEqual(crash.row(2035)?.nominalReturn, -0.2)
+        XCTAssertEqual(crash.row(2038)?.nominalReturn, 0.05)
+        XCTAssertLessThan(crash.endCapital, base.endCapital)
+    }
+
+    func testRetirementFinderFindsEarliestFeasibleYear() throws {
+        let m = try Fixtures.inputs()
+        let candidates = RetirementFinder.candidates(m, scenario: m.baseScenario)
+        XCTAssertEqual(candidates.count, 25)
+        if let earliest = RetirementFinder.earliestFeasibleYear(m, scenario: m.baseScenario) {
+            XCTAssertTrue(candidates.filter { $0.year < earliest }.allSatisfy { !$0.feasible })
+        }
+    }
+
+    func testMonteCarloIsReproducibleAndOrdered() throws {
+        let m = try Fixtures.inputs()
+        let first = MonteCarlo.run(m, scenario: m.baseScenario, volatility: 0.15, runs: 200, seed: 7)
+        let second = MonteCarlo.run(m, scenario: m.baseScenario, volatility: 0.15, runs: 200, seed: 7)
+        XCTAssertEqual(first.successRate, second.successRate)
+        XCTAssertEqual(first.medianEndCapital, second.medianEndCapital)
+        for band in first.bands {
+            XCTAssertLessThanOrEqual(band.p10, band.p50)
+            XCTAssertLessThanOrEqual(band.p50, band.p90)
+        }
+    }
+
+    func testZeroVolatilityMonteCarloMatchesDeterministicRun() throws {
+        let m = try Fixtures.inputs()
+        let deterministic = Simulator.run(m, scenario: m.baseScenario)
+        let mc = MonteCarlo.run(m, scenario: m.baseScenario, volatility: 0, runs: 3)
+        XCTAssertEqual(mc.medianEndCapital, deterministic.endCapital, accuracy: 0.01)
+    }
+
+    func testMissingParametersAreReported() {
+        var parameters = Fixtures.parameters()
+        parameters.removeValue(forKey: "LumpGross")
+        let plan = PlanData(personA: "Alex", personB: "Kim", parameters: parameters, inputs: [], updatesLog: [],
+                            excelRealCapital: [:], importedAt: Date())
+        XCTAssertThrowsError(try ModelInputs(plan: plan)) { error in
+            guard case PlanDataError.missingParameters(let names) = error else { return XCTFail("\(error)") }
+            XCTAssertEqual(names, ["LumpGross"])
+        }
+    }
+
+    func testValidationDetectsMatch() throws {
+        let m = try Fixtures.inputs()
+        let result = Simulator.run(m, scenario: m.baseScenario)
+        let capital = Dictionary(uniqueKeysWithValues: result.rows.map { ($0.year, $0.endCapital) })
+        let report = ValidationReport.compare(plan: Fixtures.plan(excelCapital: capital), inputs: m)
+        XCTAssertTrue(report.matches)
+        XCTAssertEqual(report.comparedYears, result.rows.count)
+    }
+}
+
+final class XLSXTests: XCTestCase {
+    func testCellAddressParsing() {
+        XCTAssertEqual(CellAddress("C6")?.column, 3)
+        XCTAssertEqual(CellAddress("AA10")?.column, 27)
+        XCTAssertEqual(CellAddress(column: 28, row: 4).string, "AB4")
+        XCTAssertNil(CellAddress("6C"))
+    }
+
+    func testCellReferenceParsing() {
+        XCTAssertEqual(CellReference(formula: "Assumptions!$C$6"), CellReference(sheet: "Assumptions", address: "C6"))
+        XCTAssertEqual(CellReference(formula: "'Updates-Log'!$B$5"), CellReference(sheet: "Updates-Log", address: "B5"))
+        XCTAssertEqual(CellReference(formula: "'It''s'!A1"), CellReference(sheet: "It's", address: "A1"))
+        XCTAssertNil(CellReference(formula: "Assumptions!$C$2:$C$5"))
+    }
+
+    func testPersonDetection() throws {
+        let (a, b) = try PlanImporter.detectPersons(in: ["AlexAZKPoints_63", "AlexStatutory_63", "KimStatutory_63"])
+        XCTAssertEqual(a, "Alex")
+        XCTAssertEqual(b, "Kim")
+    }
+
+    func testImportsSyntheticWorkbook() throws {
+        let data = try Fixtures.xlsx(parameters: Fixtures.parameters())
+        let workbook = try XLSXWorkbook(data: data)
+        XCTAssertEqual(workbook.sheetNames, ["Assumptions", "Updates-Log", "Simulation (real)"])
+        XCTAssertNil(workbook.definedNames["LocalOnly"])
+        XCTAssertNil(workbook.definedNames["Range"])
+
+        let plan = try PlanImporter.load(workbook: workbook)
+        XCTAssertEqual(plan.personA, "Alex")
+        XCTAssertEqual(plan.personB, "Kim")
+        XCTAssertEqual(plan.number("InitialCapital"), 200_000)
+        XCTAssertEqual(plan.text("{B}PensionChoice"), "67 (ohne Abschlag)")
+        XCTAssertEqual(plan.excelRealCapital[2027], 2000)
+
+        XCTAssertEqual(plan.updatesLog.count, 2)
+        XCTAssertEqual(plan.updatesLog.filter(\.isActive).map(\.value), [200_000])
+
+        let inputs = try ModelInputs(plan: plan)
+        XCTAssertEqual(inputs.workStopYear, 2035)
+        XCTAssertTrue(inputs.personB.choose67)
+        XCTAssertFalse(inputs.personA.choose67)
+    }
+
+    func testRejectsNonXLSX() {
+        XCTAssertThrowsError(try XLSXWorkbook(data: Data("kein zip".utf8)))
+    }
+}

@@ -1,0 +1,28 @@
+# ---------------------------------------------------------------
+# DATENSCHUTZ: Niemals persönliche Finanzdaten ins Repository!
+# Die Excel-Datei wird ausschließlich auf dem iPhone importiert.
+# ---------------------------------------------------------------
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.numbers
+*.ods
+*.json.private
+
+# Xcode / SwiftPM
+*.xcodeproj/
+*.xcworkspace/
+!Packages/**/*.xcworkspace/
+DerivedData/
+.build/
+.swiftpm/
+xcuserdata/
+*.xcuserstate
+build/
+
+# macOS
+.DS_Store
+
+# Wird von XcodeGen erzeugt
+App/Info.plist
