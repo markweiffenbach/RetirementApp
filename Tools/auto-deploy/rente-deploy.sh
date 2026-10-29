@@ -28,12 +28,20 @@ notify() {
     /usr/bin/osascript -e "display notification \"$2\" with title \"$1\"" >/dev/null 2>&1 || true
 }
 
-# Nur eine Instanz gleichzeitig
+# Nur eine Instanz gleichzeitig. Bricht ein Lauf ab (z. B. Ruhezustand), bleibt die Sperre
+# liegen – sie wird freigegeben, wenn der eingetragene Prozess nicht mehr läuft.
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-    log "Läuft bereits – übersprungen."
-    exit 0
+    holder="$(cat "$LOCK_DIR/pid" 2>/dev/null)"
+    if [[ -n "$holder" ]] && kill -0 "$holder" 2>/dev/null; then
+        log "Läuft bereits (Prozess $holder) – übersprungen."
+        exit 0
+    fi
+    log "Verwaiste Sperre gefunden – wird entfernt."
+    rm -rf "$LOCK_DIR"
+    mkdir "$LOCK_DIR" || exit 0
 fi
-trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT
+echo $$ > "$LOCK_DIR/pid"
+trap 'rm -rf "$LOCK_DIR"' EXIT
 
 BUNDLE_ID="$(grep -E '^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER:' "$REPO_DIR/project.yml" | head -1 \
     | sed -E 's/.*:[[:space:]]*//; s/[[:space:]]*$//')"
