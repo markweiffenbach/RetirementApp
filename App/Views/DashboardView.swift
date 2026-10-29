@@ -180,6 +180,15 @@ struct TimelineList: View {
             Event(year: inputs.riesterB.startYear, title: "Riester \(store.personB)", icon: "doc.text"),
             Event(year: inputs.ruerupA.startYear, title: "Rürup \(store.personA)", icon: "doc.text")
         ]
+        for (year, amount) in d.bavPayouts.sorted(by: { $0.key < $1.key }) where amount > 1 {
+            list.append(Event(year: year, title: "Betriebliche Versorgung: Auszahlung netto \(Fmt.compact(amount))", icon: "building.columns"))
+        }
+        if d.riesterLumpNet > 0 {
+            list.append(Event(year: inputs.riesterA.startYear, title: "Riester \(store.personA): Teilkapital netto \(Fmt.compact(d.riesterLumpNet))", icon: "banknote"))
+        }
+        if d.propertySaleValue > 0 {
+            list.append(Event(year: s.workStopYear, title: "Verkauf der Immobilie (\(Fmt.compact(d.propertySaleValue))), danach Miete", icon: "house"))
+        }
         if d.azkReleaseAllowed {
             list.append(Event(year: s.workStopYear, title: "Zeitwertkonto: Freistellung für \(inputs.azkYears) Jahre", icon: "clock.arrow.circlepath"))
         } else {

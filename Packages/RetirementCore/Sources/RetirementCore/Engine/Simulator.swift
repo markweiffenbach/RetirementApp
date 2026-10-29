@@ -96,7 +96,7 @@ public enum Simulator {
             if year >= d.pensionStartA {
                 pensionsA += (d.statutoryA * realFactor(m.statutoryIndexation, since: d.pensionStartA, year: year)
                     * d.netFactorStatutoryA
-                    + m.bavA.monthlyGross * realFactor(m.bavA.indexation, since: d.pensionStartA, year: year)
+                    + (m.bavA.monthlyGross + d.fioneerMonthly) * realFactor(m.bavA.indexation, since: d.pensionStartA, year: year)
                     * m.bavA.netFactor) * 12
             }
             if year >= m.riesterA.startYear {
@@ -128,6 +128,8 @@ public enum Simulator {
             }
 
             let lumps = (year == m.lumpYear ? d.lumpNet : 0) + (year == m.lumpBYear ? m.lumpBNet : 0)
+                + (year == m.riesterA.startYear ? d.riesterLumpNet : 0) + (d.bavPayouts[year] ?? 0)
+                + (year == w ? d.propertySaleValue : 0)
             let income = salary + azk + pensionsA + pensionsB + lumps
 
             var need = year >= w ? annualNeed : s.annualNeedWorkPhase
@@ -140,6 +142,7 @@ public enum Simulator {
                 }
                 need += pkv(m.personA, subsidy: d.pkvSubsidyA, pensionStart: d.pensionStartA)
                 need += pkv(m.personB, subsidy: d.pkvSubsidyB, pensionStart: d.pensionStartB)
+                need += d.propertyAnnualRent
             }
 
             let etf = year < w ? s.etfMonthly * 12 : 0

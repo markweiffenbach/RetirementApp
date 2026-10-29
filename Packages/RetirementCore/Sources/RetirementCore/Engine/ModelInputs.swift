@@ -66,6 +66,55 @@ public struct PensionStream: Sendable, Equatable {
     }
 }
 
+/// Auszahlung der betrieblichen Versorgungskonten als Kapital oder in Jahresraten
+/// (entspricht der bAV-Hilfstabelle in „Assumptions“, Spalten H–L).
+public struct BAVPayoutPlan: Sendable, Equatable {
+    public var uavInstallments: Int       // 0 = Rente statt Kapital, 1 = Kapital einmalig, sonst Anzahl Raten
+    public var mavInstallments: Int
+    public var lumpNetFactor: Double
+    public var sapStartYear: Int
+    public var sapFactor: Double
+    public var sapUAVCapital: Double
+    public var sapMAVCapital: Double
+    public var fioneerStartYear: Int
+    public var fioneerFactor: Double
+    public var fioneerUAVBase: Double
+    public var fioneerUAVSlope: Double
+    public var fioneerMAVBase: Double
+    public var fioneerMAVSlope: Double
+
+    public static let none = BAVPayoutPlan(uavInstallments: 0, mavInstallments: 0, lumpNetFactor: 0, sapStartYear: 0,
+                                           sapFactor: 0, sapUAVCapital: 0, sapMAVCapital: 0, fioneerStartYear: 0,
+                                           fioneerFactor: 0, fioneerUAVBase: 0, fioneerUAVSlope: 0,
+                                           fioneerMAVBase: 0, fioneerMAVSlope: 0)
+}
+
+/// Betriebsrente aus dem Fioneer-Versorgungskonto (Basis + Zuwachs je Beitragsjahr bis zum Arbeitsende).
+public struct FioneerAccount: Sendable, Equatable {
+    public var active: Bool
+    public var baseMonthly: Double
+    public var growthMonthly: Double
+    public var maxContributionYears: Double
+    public var referenceYear: Double
+
+    public static let none = FioneerAccount(active: false, baseMonthly: 0, growthMonthly: 0, maxContributionYears: 0,
+                                            referenceYear: 0)
+
+    /// Beitragsjahre bis zum Arbeitsende, gedeckelt auf die Hochrechnungsbasis.
+    public func contributionYears(workStop: Int) -> Double {
+        min(maxContributionYears, max(0, Double(workStop) - referenceYear))
+    }
+}
+
+/// Option: Immobilie zum Arbeitsende verkaufen und danach zur Miete wohnen.
+public struct PropertySale: Sendable, Equatable {
+    public var sellByDefault: Bool
+    public var value: Double
+    public var annualRent: Double
+
+    public static let none = PropertySale(sellByDefault: false, value: 0, annualRent: 0)
+}
+
 /// Alle Werte, die der Rechenkern braucht – einmalig aus der Excel-Datei aufgelöst.
 /// Entspricht den Blättern „Eingaben“, „Updates-Log“ und den nicht szenarioabhängigen Teilen von „Assumptions“.
 public struct ModelInputs: Sendable {
@@ -131,6 +180,14 @@ public struct ModelInputs: Sendable {
     public var riesterA: PensionStream       // Brutto = voller Wert bei Beitragszahlung bis Rentenbeginn
     public var riesterDeltaA: Double
     public var riesterYearsA: Double
+    /// Anteil der Riester-Rente, der als Rente läuft (1 = volle Rente, 0,7 = Rente + 30 % Kapital).
+    public var riesterPensionShareA: Double
+    public var riesterCapitalShareA: Double
+    public var riesterAnnuityFactorA: Double
+    public var riesterLumpNetFactorA: Double
+    public var fioneer: FioneerAccount
+    public var bavPayouts: BAVPayoutPlan
+    public var property: PropertySale
     public var ruerupA: PensionStream
     public var ruerupDeltaA: Double
     public var ruerupYearsA: Double
@@ -162,6 +219,8 @@ public struct ModelInputs: Sendable {
             return 0
         }
         func i(_ template: String) -> Int { Int(n(template).rounded()) }
+        /// Bausteine, die erst neuere Versionen der Tabelle enthalten – fehlen sie, gelten neutrale Werte.
+        func o(_ template: String, _ fallback: Double = 0) -> Double { plan.number(template) ?? fallback }
         func choice67(_ template: String) -> Bool {
             guard let text = plan.text(template) else { missing.append(plan.key(template)); return false }
             return text.hasPrefix("67")
@@ -225,11 +284,30 @@ public struct ModelInputs: Sendable {
                                  indexation: n("Idx{A}Riester"), netFactor: n("NetFactor{A}Riester"))
         riesterDeltaA = n("{A}RiesterDelta")
         riesterYearsA = max(1, n("{A}RiesterJahre"))
+        riesterPensionShareA = o("{A}RiesterRentenAnteil", 1)
+        riesterCapitalShareA = o("{A}RiesterKapitalAnteil")
+        riesterAnnuityFactorA = o("{A}RiesterRentenfaktor")
+        riesterLumpNetFactorA = o("{A}RiesterLumpNetFactor")
+        fioneer = FioneerAccount(active: o("FioneerAktiv") >= 0.5, baseMonthly: o("FioneerBasisMonat"),
+                                 growthMonthly: o("FioneerZuwachsMonat"),
+                                 maxContributionYears: o("FioneerBeitragsjahreMax"),
+                                 referenceYear: o("FioneerStichjahr"))
+        bavPayouts = BAVPayoutPlan(uavInstallments: Int(o("BAVUAVRaten").rounded()),
+                                   mavInstallments: Int(o("BAVMAVRaten").rounded()),
+                                   lumpNetFactor: o("BAVKapNetFactor"),
+                                   sapStartYear: Int(o("SAPBAVStart").rounded()), sapFactor: o("SAPBAVFaktor", 1),
+                                   sapUAVCapital: o("{A}SAPUAVKapital"), sapMAVCapital: o("{A}SAPMAVKapital"),
+                                   fioneerStartYear: Int(o("FioneerBAVStart").rounded()),
+                                   fioneerFactor: o("FioneerBAVFaktor", 1),
+                                   fioneerUAVBase: o("FioneerKUBasis"), fioneerUAVSlope: o("FioneerKUSlope"),
+                                   fioneerMAVBase: o("FioneerKMBasis"), fioneerMAVSlope: o("FioneerKMSlope"))
+        property = PropertySale(sellByDefault: o("ImmobilienVerkaufJN") >= 0.5, value: o("ImmobilienWert"),
+                                annualRent: o("ImmobilienMieteJaehrlich", o("ImmobilienMieteMonatlich") * 12))
         ruerupA = PensionStream(monthlyGross: n("{A}Ruerup"), startYear: i("RuerupStart"),
                                 indexation: n("Idx{A}Ruerup"), netFactor: n("NetFactor{A}Ruerup"))
         ruerupDeltaA = n("{A}RuerupDelta")
         ruerupYearsA = max(1, n("{A}RuerupJahre"))
-        dv2A = PensionStream(monthlyGross: n("{A}DV2"), startYear: i("DV2Start"),
+        dv2A = PensionStream(monthlyGross: o("{A}DV2Eff", n("{A}DV2")), startYear: i("DV2Start"),
                              indexation: n("Idx{A}DV2"), netFactor: n("NetFactor{A}DV2"))
         lumpYear = i("LumpYear")
         lumpGross = n("LumpGross")
@@ -264,6 +342,7 @@ public struct ModelInputs: Sendable {
     public var baseScenario: Scenario {
         Scenario(workStopYear: workStopYear, nominalReturn: nominalReturn, inflation: inflation,
                  monthlyNeed: monthlyNeed, annualNeedWorkPhase: annualNeedWorkPhase, etfMonthly: etfMonthly,
-                 initialCapital: initialCapital, personA67: personA.choose67, personB67: personB.choose67)
+                 initialCapital: initialCapital, personA67: personA.choose67, personB67: personB.choose67,
+                 sellProperty: property.sellByDefault)
     }
 }

@@ -114,6 +114,61 @@ final class SimulatorTests: XCTestCase {
         }
     }
 
+    func testBAVCapitalPayoutsAndCompanyPension() throws {
+        let m = try Fixtures.inputs(overrides: [
+            "BAVUAVRaten": .number(1), "BAVMAVRaten": .number(1), "BAVKapNetFactor": .number(0.6),
+            "SAPBAVStart": .number(2040), "SAPBAVFaktor": .number(1),
+            "AlexSAPUAVKapital": .number(10_000), "AlexSAPMAVKapital": .number(5_000),
+            "FioneerAktiv": .number(1), "FioneerBasisMonat": .number(10), "FioneerZuwachsMonat": .number(1),
+            "FioneerBeitragsjahreMax": .number(12), "FioneerStichjahr": .number(2025),
+            "FioneerBAVStart": .number(2045), "FioneerBAVFaktor": .number(1),
+            "FioneerKUBasis": .number(2_000), "FioneerKUSlope": .number(100),
+            "FioneerKMBasis": .number(1_000), "FioneerKMSlope": .number(50)
+        ])
+        let result = Simulator.run(m, scenario: m.baseScenario) // Arbeitsende 2035 → 10 Beitragsjahre
+        let d = result.derived
+        // Kapital einmalig: (10.000 + 5.000) × 0,6 im ersten Auszahlungsjahr
+        XCTAssertEqual(d.bavPayouts[2040] ?? 0, 9_000, accuracy: 0.01)
+        XCTAssertEqual(d.bavPayouts[2045] ?? 0, (2_000 + 100 * 10 + 1_000 + 50 * 10) * 0.6, accuracy: 0.01)
+        XCTAssertNil(d.bavPayouts[2041])
+        XCTAssertEqual(d.fioneerMonthly, 10 + 1 * 10, accuracy: 1e-9)
+        XCTAssertEqual(result.row(2040)!.lumpSums, 9_000, accuracy: 0.01)
+    }
+
+    func testRiesterPartialCapital() throws {
+        let m = try Fixtures.inputs(overrides: [
+            "AlexRiesterRentenAnteil": .number(0.5), "AlexRiesterKapitalAnteil": .number(0.5),
+            "AlexRiesterRentenfaktor": .number(40), "AlexRiesterLumpNetFactor": .number(0.8)
+        ])
+        let d = DerivedValues(inputs: m, scenario: m.baseScenario)
+        let full = 100 - 40 * max(0, 1 - 9.0 / 15)
+        XCTAssertEqual(d.riesterAEffective, full * 0.5, accuracy: 1e-9)
+        XCTAssertEqual(d.riesterLumpNet, full / 40 * 10_000 * 0.5 * 0.8, accuracy: 1e-6)
+    }
+
+    func testPropertySaleAddsProceedsAndRent() throws {
+        let m = try Fixtures.inputs(overrides: [
+            "ImmobilienVerkaufJN": .number(0), "ImmobilienWert": .number(100_000),
+            "ImmobilienMieteJaehrlich": .number(6_000)
+        ])
+        var s = m.baseScenario
+        XCTAssertFalse(s.sellProperty)
+        let keep = Simulator.run(m, scenario: s)
+        s.sellProperty = true
+        let sell = Simulator.run(m, scenario: s)
+        XCTAssertEqual(sell.row(2035)!.lumpSums - keep.row(2035)!.lumpSums, 100_000, accuracy: 0.01)
+        XCTAssertEqual(sell.row(2040)!.need - keep.row(2040)!.need, 6_000, accuracy: 0.01)
+        XCTAssertEqual(sell.row(2030)!.need, keep.row(2030)!.need, "vor dem Arbeitsende keine Miete")
+    }
+
+    func testOldSavedScenariosStillDecode() throws {
+        let json = #"{"workStopYear":2030,"nominalReturn":0.05,"inflation":0.02,"monthlyNeed":3000,"annualNeedWorkPhase":30000,"etfMonthly":500,"initialCapital":200000,"personA67":false,"personB67":true}"#
+        let scenario = try JSONDecoder().decode(Scenario.self, from: Data(json.utf8))
+        XCTAssertFalse(scenario.sellProperty)
+        XCTAssertNil(scenario.stress)
+        XCTAssertTrue(scenario.personB67)
+    }
+
     func testHigherReturnNeverHurts() throws {
         let m = try Fixtures.inputs()
         var s = m.baseScenario

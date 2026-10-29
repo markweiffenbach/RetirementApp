@@ -29,11 +29,13 @@ public struct Scenario: Codable, Hashable, Sendable {
     public var initialCapital: Double
     public var personA67: Bool
     public var personB67: Bool
+    /// Immobilie zum Arbeitsende verkaufen (Erlös als Einmalzahlung, danach Miete im Bedarf).
+    public var sellProperty: Bool
     public var stress: StressTest?
 
     public init(workStopYear: Int, nominalReturn: Double, inflation: Double, monthlyNeed: Double,
                 annualNeedWorkPhase: Double, etfMonthly: Double, initialCapital: Double, personA67: Bool,
-                personB67: Bool, stress: StressTest? = nil) {
+                personB67: Bool, sellProperty: Bool = false, stress: StressTest? = nil) {
         self.workStopYear = workStopYear
         self.nominalReturn = nominalReturn
         self.inflation = inflation
@@ -43,7 +45,29 @@ public struct Scenario: Codable, Hashable, Sendable {
         self.initialCapital = initialCapital
         self.personA67 = personA67
         self.personB67 = personB67
+        self.sellProperty = sellProperty
         self.stress = stress
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case workStopYear, nominalReturn, inflation, monthlyNeed, annualNeedWorkPhase, etfMonthly, initialCapital
+        case personA67, personB67, sellProperty, stress
+    }
+
+    /// Liest auch Szenarien, die mit einer älteren App-Version gespeichert wurden.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        workStopYear = try c.decode(Int.self, forKey: .workStopYear)
+        nominalReturn = try c.decode(Double.self, forKey: .nominalReturn)
+        inflation = try c.decode(Double.self, forKey: .inflation)
+        monthlyNeed = try c.decode(Double.self, forKey: .monthlyNeed)
+        annualNeedWorkPhase = try c.decode(Double.self, forKey: .annualNeedWorkPhase)
+        etfMonthly = try c.decode(Double.self, forKey: .etfMonthly)
+        initialCapital = try c.decode(Double.self, forKey: .initialCapital)
+        personA67 = try c.decode(Bool.self, forKey: .personA67)
+        personB67 = try c.decode(Bool.self, forKey: .personB67)
+        sellProperty = try c.decodeIfPresent(Bool.self, forKey: .sellProperty) ?? false
+        stress = try c.decodeIfPresent(StressTest.self, forKey: .stress)
     }
 
     public var realReturn: Double { (1 + nominalReturn) / (1 + inflation) - 1 }
@@ -84,6 +108,14 @@ public struct DerivedValues: Sendable {
     public var ruerupAEffective: Double
     public var lumpTax: Double
     public var lumpNet: Double
+    /// Betriebsrente Fioneer (Monat, brutto, heutige €).
+    public var fioneerMonthly: Double
+    /// Riester-Teilkapitalauszahlung (netto) im Riester-Startjahr.
+    public var riesterLumpNet: Double
+    /// Netto-Kapitalauszahlungen bzw. -raten der Versorgungskonten je Jahr (heutige €).
+    public var bavPayouts: [Int: Double]
+    public var propertySaleValue: Double
+    public var propertyAnnualRent: Double
 
     public init(inputs m: ModelInputs, scenario s: Scenario) {
         let w = s.workStopYear
@@ -133,12 +165,48 @@ public struct DerivedValues: Sendable {
 
         // Riester/Rürup: nach dem Arbeitsende beitragsfrei – Rente wächst nur anteilig
         let yearsPaid = Double(max(0, w - m.startYear))
-        riesterAEffective = m.riesterA.monthlyGross - m.riesterDeltaA * max(0, 1 - yearsPaid / m.riesterYearsA)
+        let riesterFull = m.riesterA.monthlyGross - m.riesterDeltaA * max(0, 1 - yearsPaid / m.riesterYearsA)
+        riesterAEffective = riesterFull * m.riesterPensionShareA
+        riesterLumpNet = m.riesterAnnuityFactorA > 0
+            ? riesterFull / m.riesterAnnuityFactorA * 10_000 * m.riesterCapitalShareA * m.riesterLumpNetFactorA : 0
         ruerupAEffective = m.ruerupA.monthlyGross - m.ruerupDeltaA * max(0, 1 - yearsPaid / m.ruerupYearsA)
+
+        // Fioneer-Versorgungskonto: wächst je Beitragsjahr bis zum Arbeitsende
+        let fioneerYears = m.fioneer.contributionYears(workStop: w)
+        fioneerMonthly = m.fioneer.active ? m.fioneer.baseMonthly + m.fioneer.growthMonthly * fioneerYears : 0
+
+        // Kapitalauszahlungen/Raten der Versorgungskonten (in Excel: bAV-Hilfstabelle, Spalten H–L)
+        let plan = m.bavPayouts
+        func installment(_ year: Int, start: Int, count: Int, amount: Double) -> Double {
+            guard count > 0, year >= start, year < start + count else { return 0 }
+            let netFactor = count == 1 ? plan.lumpNetFactor : m.bavA.netFactor
+            return amount / Double(count) * netFactor / pow(1 + s.inflation, Double(year - start))
+        }
+        var payouts: [Int: Double] = [:]
+        for year in m.startYear..<(m.startYear + 60) {
+            let sap = (plan.uavInstallments == 0 ? 0
+                : installment(year, start: plan.sapStartYear, count: plan.uavInstallments,
+                              amount: plan.sapUAVCapital * plan.sapFactor))
+                + installment(year, start: plan.sapStartYear, count: plan.mavInstallments,
+                              amount: plan.sapMAVCapital * plan.sapFactor)
+            let uav = plan.uavInstallments == 0 ? 0
+                : installment(year, start: plan.fioneerStartYear, count: plan.uavInstallments, amount: plan.fioneerFactor)
+            let mav = installment(year, start: plan.fioneerStartYear, count: plan.mavInstallments, amount: plan.fioneerFactor)
+            let fioneer = m.fioneer.active
+                ? uav * (plan.fioneerUAVBase + plan.fioneerUAVSlope * fioneerYears)
+                    + mav * (plan.fioneerMAVBase + plan.fioneerMAVSlope * fioneerYears)
+                : 0
+            let total = sap + fioneer
+            if total != 0 { payouts[year] = total }
+        }
+        bavPayouts = payouts
+
+        propertySaleValue = s.sellProperty ? m.property.value : 0
+        propertyAnnualRent = s.sellProperty ? m.property.annualRent : 0
 
         // Einmalzahlung Direktversicherung (§40b-Altvertrag): Steuer als Differenz im Auszahlungsjahr
         let householdA = (statutoryA * taxShareA + m.bavA.monthlyGross + riesterAEffective + ruerupAEffective
-            + m.dv2A.monthlyGross) * 12
+            + m.dv2A.monthlyGross + fioneerMonthly) * 12
         let householdB = (statutoryB * taxShareB + bavB + m.privateB.monthlyGross + m.riesterB.monthlyGross) * 12
         let household = householdA + householdB
         lumpTax = (m.tariff.splittingTax(household + m.lumpTaxableShare) - m.tariff.splittingTax(household))
@@ -154,6 +222,8 @@ public struct DerivedValues: Sendable {
                              netFactor: netFactorStatutoryA, indexation: m.statutoryIndexation),
             PensionComponent(person: a, name: "Betriebsrente (BAV)", startYear: pensionStartA,
                              monthlyGross: m.bavA.monthlyGross, netFactor: m.bavA.netFactor, indexation: m.bavA.indexation),
+            PensionComponent(person: a, name: "Betriebsrente (Fioneer)", startYear: pensionStartA,
+                             monthlyGross: fioneerMonthly, netFactor: m.bavA.netFactor, indexation: m.bavA.indexation),
             PensionComponent(person: a, name: "Riester", startYear: m.riesterA.startYear, monthlyGross: riesterAEffective,
                              netFactor: m.riesterA.netFactor, indexation: m.riesterA.indexation),
             PensionComponent(person: a, name: "Rürup / Basisrente", startYear: m.ruerupA.startYear,

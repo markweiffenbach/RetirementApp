@@ -80,6 +80,16 @@ struct SimulationView: View {
                     Text("63 mit Abschlag").tag(false)
                     Text("67 ohne Abschlag").tag(true)
                 }
+                if inputs.property.value > 0 {
+                    Toggle(isOn: binding(\.sellProperty, scenario)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Immobilie bei Arbeitsende verkaufen")
+                            Text(verbatim: "Erlös \(Fmt.compact(inputs.property.value)), danach Miete \(Fmt.euro(inputs.property.annualRent / 12))/Monat")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
 
             Section("Kapitalmarkt") {
