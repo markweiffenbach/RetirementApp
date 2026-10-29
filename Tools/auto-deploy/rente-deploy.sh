@@ -174,7 +174,8 @@ for entry in "${REACHABLE[@]}"; do
         reason="$(grep -iE 'error|fehler|failed|locked|gesperrt|provision|profile' "${install_log}" | head -3 | tr '\n' ' ')"
         log "„${name}“: Installation fehlgeschlagen – nächster Versuch in einer Stunde. Grund: ${reason:-siehe $install_log}"
         if grep -qiE 'error 4016|usage assertion' "${install_log}"; then
-            log "  → Das iPhone war gesperrt oder der Bildschirm aus. Einfach entsperrt lassen, der nächste Lauf erledigt es."
+            log "  → Das iPhone hat den Zugriff abgelehnt: gesperrt, Bildschirm aus oder die Verbindung wurde auf dem iPhone beendet."
+            log "    Hilft entsperren nicht: iPhone neu starten oder einmal per Kabel anschließen und erneut versuchen."
         elif grep -qiE 'provision|profile|not registered|nicht registriert' "${install_log}"; then
             log "  → Tipp: Dieses iPhone einmal per Kabel anschließen und in Xcode mit ihm als Ziel auf ▶ drücken."
         fi
