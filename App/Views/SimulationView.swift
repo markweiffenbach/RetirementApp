@@ -133,6 +133,11 @@ struct ScenarioSummary: View {
                         .foregroundStyle(delta >= 0 ? Color.green : Color.red)
                 }
             }
+            if result.totalShortfall > 0 {
+                Text(verbatim: "Nicht gedeckter Bedarf insgesamt: \(Fmt.compact(result.totalShortfall)) (heutige €)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red)
+            }
             Text(verbatim: "Tiefster Stand Brückenphase: \(Fmt.compact(result.minimumBridgeCapital)) · Steuern auf Entnahmen gesamt: \(Fmt.compact(result.totalTaxPaid))")
                 .font(.caption)
                 .foregroundStyle(.secondary)

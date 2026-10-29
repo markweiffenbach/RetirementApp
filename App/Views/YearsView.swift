@@ -87,6 +87,10 @@ struct YearDetailView: View {
                 line("Netto-Entnahme", row.withdrawal)
                 line("Brutto-Verkauf inkl. Steuer", row.grossWithdrawal)
                 line("Abgeltungsteuer + Soli", row.taxPaid)
+                if row.shortfall > 0 {
+                    line("Deckungslücke (Depot leer)", row.shortfall, bold: true)
+                        .foregroundStyle(.red)
+                }
                 LabeledContent("Gewinnanteil im Depot", value: Fmt.percent(row.gainRatio))
                 LabeledContent("Rendite nominal", value: Fmt.percent(row.nominalReturn))
                 line("Kapital Jahresende", row.endCapital, bold: true, nominalFactor: row.nominalCapitalFactor)

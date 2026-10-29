@@ -91,6 +91,29 @@ final class SimulatorTests: XCTestCase {
         XCTAssertEqual(late.rows.filter { $0.azk > 0 }.map(\.year), [2034, 2035, 2036])
     }
 
+    /// Regression: Läuft das Depot leer, darf der Einstand nicht negativ werden – sonst entstehen ein
+    /// Gewinnanteil über 100 %, negative Steuern und ein „Phantom-Anstieg“ des Depots.
+    func testDepletedDepotStaysPlausible() throws {
+        let m = try Fixtures.inputs()
+        var s = m.baseScenario
+        s.workStopYear = 2027
+        s.monthlyNeed = 6_000
+        s.initialCapital = 150_000
+        let result = Simulator.run(m, scenario: s)
+        XCTAssertFalse(result.isFeasible)
+        XCTAssertGreaterThan(result.totalShortfall, 0)
+        for row in result.rows {
+            XCTAssertGreaterThanOrEqual(row.costBasis, 0, "Einstand \(row.year)")
+            XCTAssertLessThanOrEqual(row.gainRatio, 1, "Gewinnanteil \(row.year)")
+            XCTAssertGreaterThanOrEqual(row.taxPaid, 0, "Steuer \(row.year)")
+            XCTAssertLessThanOrEqual(row.grossWithdrawal, row.beginCapital + row.etfContribution + row.extraContribution + 0.01)
+            // Ohne Überschuss und ohne Rendite auf leerem Depot kann das Kapital nicht wachsen
+            if row.beginCapital == 0 && row.extraContribution == 0 && row.etfContribution == 0 {
+                XCTAssertEqual(row.endCapital, 0, "Depot \(row.year)")
+            }
+        }
+    }
+
     func testHigherReturnNeverHurts() throws {
         let m = try Fixtures.inputs()
         var s = m.baseScenario

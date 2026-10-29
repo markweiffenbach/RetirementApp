@@ -25,6 +25,8 @@ public struct YearRow: Identifiable, Hashable, Sendable {
     public let gainRatio: Double
     public let grossWithdrawal: Double
     public let taxPaid: Double
+    /// Teil des Bedarfs, der weder aus Einnahmen noch aus dem (leeren) Depot gedeckt werden kann.
+    public let shortfall: Double
     public let nominalReturn: Double
     /// Umrechnungsfaktor heutige € → nominale € für Jahresflüsse (Inflation bis Jahresbeginn).
     public let nominalFlowFactor: Double
@@ -54,6 +56,7 @@ public struct SimulationResult: Sendable {
     }
 
     public var totalTaxPaid: Double { rows.map(\.taxPaid).reduce(0, +) }
+    public var totalShortfall: Double { rows.map(\.shortfall).reduce(0, +) }
 }
 
 public enum Simulator {
@@ -144,24 +147,35 @@ public enum Simulator {
             let withdrawal = max(0, need + etf - income)
 
             if t > 0 { costBasis /= (1 + inflation) } // Einstand ist nominal fix → real jedes Jahr weniger wert
-            let gainRatio = capital > 0 ? max(0, (capital - costBasis) / capital) : 0
+            costBasis = max(0, costBasis)
+            // Gewinnanteil kann real nur zwischen 0 % und 100 % liegen
+            let gainRatio = capital > 0 ? min(1, max(0, (capital - costBasis) / capital)) : 0
 
-            let grossWithdrawal: Double
+            // Brutto-Verkauf, der nötig wäre, um die Netto-Entnahme samt Abgeltungsteuer zu decken (wie in Excel)
+            let required: Double
             if withdrawal <= 0 {
-                grossWithdrawal = 0
+                required = 0
             } else if withdrawal * gainRatio * (1 - exemption) <= m.saverAllowance {
-                grossWithdrawal = withdrawal
+                required = withdrawal
             } else {
-                grossWithdrawal = (withdrawal - m.saverAllowance * tax) / (1 - gainRatio * (1 - exemption) * tax)
+                required = (withdrawal - m.saverAllowance * tax) / (1 - gainRatio * (1 - exemption) * tax)
             }
+            // Mehr als im Depot liegt, kann nicht verkauft werden – der Rest ist eine Deckungslücke
+            let available = max(0, capital + etf + extra)
+            let grossWithdrawal = min(required, available)
+            let taxPaid = grossWithdrawal < required
+                ? max(0, grossWithdrawal * gainRatio * (1 - exemption) - m.saverAllowance) * tax
+                : required - withdrawal
+            let shortfall = max(0, withdrawal - (grossWithdrawal - taxPaid))
 
             let netFlow = etf + extra - grossWithdrawal
             var nominal = nominalReturns.map { t < $0.count ? $0[t] : s.nominalReturn } ?? s.nominalReturn
             if let stress = s.stress, stress.applies(to: year) { nominal = stress.crashReturn }
             let real = (1 + nominal) / (1 + inflation) - 1
-            let unclamped = (capital + netFlow) * (1 + real)
-            let end = max(0, unclamped)
-            let endBasis = costBasis + etf + extra - grossWithdrawal * (1 - gainRatio)
+            // Ohne Untergrenze: negativ = Deckungslücke (Kriterium „machbar“ wie im Blatt RetirementFinder)
+            let unclamped = (capital + etf + extra - required) * (1 + real)
+            let end = max(0, (capital + netFlow) * (1 + real))
+            let endBasis = max(0, costBasis + etf + extra - grossWithdrawal * (1 - gainRatio))
 
             rows.append(YearRow(
                 year: year, ageA: year - m.personA.birthYear, ageB: year - m.personB.birthYear,
@@ -169,7 +183,7 @@ public enum Simulator {
                 totalIncome: income, need: need, etfContribution: etf, extraContribution: extra,
                 withdrawal: withdrawal, netFlow: netFlow, beginCapital: capital, endCapital: end,
                 unclampedEndCapital: unclamped, costBasis: costBasis, gainRatio: gainRatio,
-                grossWithdrawal: grossWithdrawal, taxPaid: grossWithdrawal - withdrawal, nominalReturn: nominal,
+                grossWithdrawal: grossWithdrawal, taxPaid: taxPaid, shortfall: shortfall, nominalReturn: nominal,
                 nominalFlowFactor: pow(1 + inflation, Double(t)),
                 nominalCapitalFactor: pow(1 + inflation, Double(t + 1))))
 
