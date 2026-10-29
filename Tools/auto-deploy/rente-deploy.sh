@@ -84,7 +84,10 @@ data = json.load(open(sys.argv[1]))
 for device in data.get("result", {}).get("devices", []):
     hardware = device.get("hardwareProperties", {})
     connection = device.get("connectionProperties", {})
-    if hardware.get("platform") != "iOS" or hardware.get("reality") == "virtual":
+    # Nur echte iPhones/iPads – simulierte Geräte aus Xcode überspringen
+    if hardware.get("platform") != "iOS" or hardware.get("reality", "physical") != "physical":
+        continue
+    if "simulator" in str(hardware.get("deviceType", "")).lower():
         continue
     if connection.get("pairingState") != "paired":
         continue
