@@ -119,6 +119,11 @@ Tools/auto-deploy/install-auto-deploy.sh
 - Ein Gerät ausschließen: seinen Namen (wie im Protokoll) als eigene Zeile in
   `~/Library/Application Support/RenteAutoDeploy/ignore-devices.txt` eintragen
 
+**Xcode geschlossen lassen.** Solange Xcode läuft, hält es eine Entwicklerverbindung zu den iPhones
+offen. Das iPhone zeigt dann „… beobachtet und steuert iPhone“, und Banking-Apps verweigern den Start.
+Die Automatik braucht Xcode nicht geöffnet. Auf dem iPhone **nicht** „Sitzung stoppen“ tippen: Das
+entkoppelt den Mac, und das iPhone muss danach erst wieder per Kabel verbunden werden.
+
 Beim ersten automatischen Lauf fragt macOS eventuell, ob `codesign` auf den Schlüsselbund zugreifen
 darf – dort **„Immer erlauben“** wählen. Ist ein iPhone gesperrt, schlägt die Installation fehl; das
 Skript versucht es dann eine Stunde später erneut.
