@@ -129,7 +129,9 @@ final class SimulatorTests: XCTestCase {
         let d = result.derived
         // Kapital einmalig: (10.000 + 5.000) × 0,6 im ersten Auszahlungsjahr
         XCTAssertEqual(d.bavPayouts[2040] ?? 0, 9_000, accuracy: 0.01)
-        XCTAssertEqual(d.bavPayouts[2045] ?? 0, (2_000 + 100 * 10 + 1_000 + 50 * 10) * 0.6, accuracy: 0.01)
+        let uavCapital: Double = 2_000 + 100 * 10
+        let mavCapital: Double = 1_000 + 50 * 10
+        XCTAssertEqual(d.bavPayouts[2045] ?? 0, (uavCapital + mavCapital) * 0.6, accuracy: 0.01)
         XCTAssertNil(d.bavPayouts[2041])
         XCTAssertEqual(d.fioneerMonthly, 10 + 1 * 10, accuracy: 1e-9)
         XCTAssertEqual(result.row(2040)!.lumpSums, 9_000, accuracy: 0.01)
