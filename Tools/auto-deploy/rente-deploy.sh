@@ -59,9 +59,17 @@ if ! xcrun devicectl list devices --json-output "$DEVICES_JSON" >/dev/null 2>&1;
     exit 1
 fi
 
+# Geräte, die nie automatisch installiert werden sollen (ein Name oder eine Kennung pro Zeile)
+IGNORE_FILE="$STATE_DIR/ignore-devices.txt"
+is_ignored() {
+    [[ -f "$IGNORE_FILE" ]] || return 1
+    grep -Fxq -- "$1" "$IGNORE_FILE" || grep -Fxq -- "$2" "$IGNORE_FILE"
+}
+
 DUE_DEVICES=()
 while IFS=$'\t' read -r identifier name; do
     [[ -z "$identifier" ]] && continue
+    is_ignored "$identifier" "$name" && continue
     stamp="$STATE_DIR/last-deploy-$identifier"
     if [[ $FORCE -eq 0 && -f "$stamp" ]]; then
         age_days=$(( ( $(date +%s) - $(stat -f %m "$stamp") ) / 86400 ))
@@ -154,12 +162,16 @@ fi
 for entry in "${REACHABLE[@]}"; do
     identifier="${entry%%|*}"; name="${entry#*|}"
     log "Installiere auf „$name“ …"
-    if xcrun devicectl device install app --device "$identifier" "$APP_PATH" \
-            >> "$STATE_DIR/last-build.log" 2>&1; then
+    install_log="$STATE_DIR/install-$identifier.log"
+    if xcrun devicectl device install app --device "$identifier" "$APP_PATH" > "$install_log" 2>&1; then
         touch "$STATE_DIR/last-deploy-$identifier"
         log "„$name“: erneuert, wieder 7 Tage gültig."
         notify "Rente-App erneuert" "„$name“ ist wieder 7 Tage gültig."
     else
-        log "„$name“: Installation fehlgeschlagen (iPhone entsperren?) – nächster Versuch in einer Stunde."
+        reason="$(grep -iE 'error|fehler|failed|locked|gesperrt|provision|profile' "$install_log" | head -3 | tr '\n' ' ')"
+        log "„$name“: Installation fehlgeschlagen – nächster Versuch in einer Stunde. Grund: ${reason:-siehe $install_log}"
+        if grep -qiE 'provision|profile|not registered|nicht registriert' "$install_log"; then
+            log "  → Tipp: Dieses iPhone einmal per Kabel anschließen und in Xcode mit ihm als Ziel auf ▶ drücken."
+        fi
     fi
 done

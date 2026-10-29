@@ -116,6 +116,8 @@ Tools/auto-deploy/install-auto-deploy.sh
 - Sofort testen: `Tools/auto-deploy/rente-deploy.sh --force`
 - Protokoll: `~/Library/Logs/RenteAutoDeploy.log`
 - Wieder entfernen: `Tools/auto-deploy/uninstall-auto-deploy.sh`
+- Ein Gerät ausschließen: seinen Namen (wie im Protokoll) als eigene Zeile in
+  `~/Library/Application Support/RenteAutoDeploy/ignore-devices.txt` eintragen
 
 Beim ersten automatischen Lauf fragt macOS eventuell, ob `codesign` auf den Schlüsselbund zugreifen
 darf – dort **„Immer erlauben“** wählen. Ist ein iPhone gesperrt, schlägt die Installation fehl; das
