@@ -13,6 +13,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Skripte prüfen
+        run: for f in Tools/auto-deploy/*.sh; do bash -n "$f"; done
       - name: Swift-Tests (nur synthetische Testdaten)
         working-directory: Packages/RetirementCore
         run: swift test

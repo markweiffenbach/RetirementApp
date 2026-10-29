@@ -98,6 +98,29 @@ iPhone per USB anschließen, in Xcode als Ziel wählen und auf ▶ drücken (am 
 Apple-ID läuft die Installation nach **7 Tagen** ab und muss dann neu aufgespielt werden. Mit
 Developer-Account hält sie ein Jahr.
 
+### Automatisch jede Woche erneuern (kostenlose Apple-ID)
+
+Mit kostenloser Apple-ID läuft die Installation nach 7 Tagen ab. Das Skript in `Tools/auto-deploy/`
+erneuert sie automatisch: Stündlich prüft der Mac (solange er an ist und du angemeldet bist), ob ein
+gekoppeltes iPhone seit mindestens 6 Tagen nicht erneuert wurde und im selben WLAN erreichbar ist.
+Dann baut er die App mit einem frischen 7-Tage-Profil und installiert sie neu. Die Daten in der App
+bleiben erhalten. Nach jeder Erneuerung erscheint eine Mitteilung.
+
+Einmalig einrichten (vorher in Xcode das Team gesetzt und jedes iPhone einmal per Kabel verbunden haben):
+
+```bash
+cd ~/RetirementApp
+Tools/auto-deploy/install-auto-deploy.sh
+```
+
+- Sofort testen: `Tools/auto-deploy/rente-deploy.sh --force`
+- Protokoll: `~/Library/Logs/RenteAutoDeploy.log`
+- Wieder entfernen: `Tools/auto-deploy/uninstall-auto-deploy.sh`
+
+Beim ersten automatischen Lauf fragt macOS eventuell, ob `codesign` auf den Schlüsselbund zugreifen
+darf – dort **„Immer erlauben“** wählen. Ist ein iPhone gesperrt, schlägt die Installation fehl; das
+Skript versucht es dann eine Stunde später erneut.
+
 ## Excel-Datei aufs iPhone bringen
 
 1. Die Datei liegt bereits in deinem Google Drive (`Rentenplanung.xlsx`). Damit dein Partner bzw. deine Partnerin sie
