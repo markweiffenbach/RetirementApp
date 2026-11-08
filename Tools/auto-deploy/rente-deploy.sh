@@ -151,7 +151,12 @@ if ! xcodebuild build \
         ${TEAM_ID:+DEVELOPMENT_TEAM="$TEAM_ID"} \
         -quiet > "${STATE_DIR}/last-build.log" 2>&1; then
     log "Build fehlgeschlagen – Details: ${STATE_DIR}/last-build.log"
-    notify "Rente: Neuinstallation fehlgeschlagen" "Der Build ist fehlgeschlagen. Bitte einmal in Xcode auf ▶ drücken."
+    if grep -qiE 'No Accounts|sign in|session has expired|Unable to log in' "${STATE_DIR}/last-build.log"; then
+        log "  → Xcode ist nicht mehr mit der Apple-ID angemeldet: Xcode → Settings → Accounts → Apple-ID neu anmelden."
+        notify "Rente: Apple-ID in Xcode abgemeldet" "Xcode → Settings → Accounts öffnen und die Apple-ID neu anmelden. Danach Xcode schließen."
+    else
+        notify "Rente: Neuinstallation fehlgeschlagen" "Details im Protokoll: ~/Library/Logs/RenteAutoDeploy.log"
+    fi
     exit 1
 fi
 
