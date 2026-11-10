@@ -52,6 +52,29 @@ public struct CellReference: Hashable, Codable, Sendable {
     }
 }
 
+/// Verweis auf einen Zellbereich, z. B. `Assumptions!$H$5:$H$64` (benannte Bereiche).
+public struct CellRangeReference: Hashable, Sendable {
+    public let sheet: String
+    public let start: CellAddress
+    public let end: CellAddress
+
+    public init?(formula: String) {
+        let trimmed = formula.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let bang = trimmed.lastIndex(of: "!") else { return nil }
+        var sheetPart = String(trimmed[..<bang])
+        let cellPart = String(trimmed[trimmed.index(after: bang)...]).replacingOccurrences(of: "$", with: "")
+        if sheetPart.hasPrefix("'"), sheetPart.hasSuffix("'"), sheetPart.count >= 2 {
+            sheetPart = String(sheetPart.dropFirst().dropLast()).replacingOccurrences(of: "''", with: "'")
+        }
+        let parts = cellPart.split(separator: ":").map(String.init)
+        guard !sheetPart.isEmpty, parts.count == 2, let first = CellAddress(parts[0]),
+              let second = CellAddress(parts[1]) else { return nil }
+        self.sheet = sheetPart
+        self.start = CellAddress(column: min(first.column, second.column), row: min(first.row, second.row))
+        self.end = CellAddress(column: max(first.column, second.column), row: max(first.row, second.row))
+    }
+}
+
 /// Zerlegt `C6` in Spalte (1-basiert) und Zeile.
 public struct CellAddress: Hashable, Sendable {
     public let column: Int
@@ -130,6 +153,8 @@ public enum XLSXError: Error, LocalizedError {
 public final class XLSXWorkbook {
     public let sheetNames: [String]
     public let definedNames: [String: CellReference]
+    /// Benannte Bereiche (mehr als eine Zelle), z. B. `BAVYears`.
+    public let definedRanges: [String: CellRangeReference]
 
     private let archive: Archive
     private let sheetPaths: [String: String]
@@ -178,12 +203,17 @@ public final class XLSXWorkbook {
         self.sheetPaths = paths
 
         var defined: [String: CellReference] = [:]
+        var ranges: [String: CellRangeReference] = [:]
         for node in workbook.descendants("definedName") {
-            guard let name = node.attribute("name"), node.attribute("localSheetId") == nil,
-                  let reference = CellReference(formula: node.text) else { continue }
-            defined[name] = reference
+            guard let name = node.attribute("name"), node.attribute("localSheetId") == nil else { continue }
+            if let reference = CellReference(formula: node.text) {
+                defined[name] = reference
+            } else if let range = CellRangeReference(formula: node.text) {
+                ranges[name] = range
+            }
         }
         self.definedNames = defined
+        self.definedRanges = ranges
 
         var strings: [String] = []
         if let sharedData = try XLSXWorkbook.read(archive, path: "xl/sharedStrings.xml") {
@@ -212,6 +242,19 @@ public final class XLSXWorkbook {
 
     public func value(at reference: CellReference) throws -> CellValue? {
         try sheet(named: reference.sheet)[reference.address]
+    }
+
+    /// Werte eines benannten Bereichs, zeilenweise von links oben nach rechts unten (leere Zellen = nil).
+    public func values(inRange name: String) throws -> [CellValue?]? {
+        guard let range = definedRanges[name], sheetPaths[range.sheet] != nil else { return nil }
+        let table = try self.sheet(named: range.sheet)
+        var result: [CellValue?] = []
+        for row in range.start.row...range.end.row {
+            for column in range.start.column...range.end.column {
+                result.append(table.value(column: column, row: row))
+            }
+        }
+        return result
     }
 
     /// Löst alle benannten Zellen auf (Name → zuletzt gespeicherter Wert).

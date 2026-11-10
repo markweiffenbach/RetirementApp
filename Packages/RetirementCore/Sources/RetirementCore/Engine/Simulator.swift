@@ -39,10 +39,25 @@ public struct SimulationResult: Sendable {
     public let derived: DerivedValues
     public let rows: [YearRow]
 
-    public var minUnclampedCapital: Double { rows.map(\.unclampedEndCapital).min() ?? 0 }
-    /// Machbar, wenn das Kapital zu keinem Zeitpunkt negativ wird (wie im Blatt „RetirementFinder“).
+    /// Jahr, bis zu dem das Geld reichen soll (Planungshorizont; höchstens das Modell-Endjahr).
+    public var horizonYear: Int {
+        let last = rows.last?.year ?? scenario.horizonYear
+        return scenario.horizonYear > 0 ? min(scenario.horizonYear, last) : last
+    }
+
+    /// Niedrigster Kapitalstand ohne Untergrenze bis zum Planungshorizont.
+    public var minUnclampedCapital: Double {
+        let horizon = horizonYear
+        return rows.filter { $0.year <= horizon }.map(\.unclampedEndCapital).min() ?? 0
+    }
+    /// Machbar, wenn das Kapital bis zum Planungshorizont nie negativ wird (wie im Blatt „RetirementFinder“).
     public var isFeasible: Bool { minUnclampedCapital >= 0 }
-    public var depletionYear: Int? { rows.first { $0.unclampedEndCapital < 0 }?.year }
+    public var depletionYear: Int? {
+        let horizon = horizonYear
+        return rows.first { $0.year <= horizon && $0.unclampedEndCapital < 0 }?.year
+    }
+    /// Depot am Ende des Planungshorizonts (heutige €).
+    public var capitalAtHorizon: Double { row(horizonYear)?.endCapital ?? 0 }
 
     public func row(_ year: Int) -> YearRow? { rows.first { $0.year == year } }
 
@@ -96,7 +111,7 @@ public enum Simulator {
             if year >= d.pensionStartA {
                 pensionsA += (d.statutoryA * realFactor(m.statutoryIndexation, since: d.pensionStartA, year: year)
                     * d.netFactorStatutoryA
-                    + (m.bavA.monthlyGross + d.fioneerMonthly) * realFactor(m.bavA.indexation, since: d.pensionStartA, year: year)
+                    + (d.bavAMonthly + d.fioneerMonthly) * realFactor(m.bavA.indexation, since: d.pensionStartA, year: year)
                     * m.bavA.netFactor) * 12
             }
             if year >= m.riesterA.startYear {
@@ -108,7 +123,7 @@ public enum Simulator {
                     * m.ruerupA.netFactor * 12
             }
             if year >= m.dv2A.startYear {
-                pensionsA += m.dv2A.monthlyGross * realFactor(m.dv2A.indexation, since: m.dv2A.startYear, year: year)
+                pensionsA += d.dv2AMonthly * realFactor(m.dv2A.indexation, since: m.dv2A.startYear, year: year)
                     * m.dv2A.netFactor * 12
             }
 
@@ -119,17 +134,18 @@ public enum Simulator {
                     + d.bavB * realFactor(m.bavBIndexation, since: d.pensionStartB, year: year) * m.bavBNetFactor) * 12
             }
             if year >= m.privateB.startYear {
-                pensionsB += m.privateB.monthlyGross * realFactor(m.privateB.indexation, since: m.privateB.startYear, year: year)
+                pensionsB += d.privateBMonthly * realFactor(m.privateB.indexation, since: m.privateB.startYear, year: year)
                     * m.privateB.netFactor * 12
             }
             if year >= m.riesterB.startYear {
-                pensionsB += m.riesterB.monthlyGross * realFactor(m.riesterB.indexation, since: m.riesterB.startYear, year: year)
+                pensionsB += d.riesterBMonthly * realFactor(m.riesterB.indexation, since: m.riesterB.startYear, year: year)
                     * m.riesterB.netFactor * 12
             }
 
-            let lumps = (year == m.lumpYear ? d.lumpNet : 0) + (year == m.lumpBYear ? m.lumpBNet : 0)
+            let inheritance = (s.inheritanceAmount > 0 && year == s.inheritanceYear) ? s.inheritanceAmount : 0
+            let lumps = (year == m.lumpYear ? d.lumpNet : 0) + (year == m.lumpBYear ? d.lumpBNet : 0)
                 + (year == m.riesterA.startYear ? d.riesterLumpNet : 0) + (d.bavPayouts[year] ?? 0)
-                + (year == w ? d.propertySaleValue : 0)
+                + (year == w ? d.propertySaleValue : 0) + (d.extraFlows[year] ?? 0) + inheritance
             let income = salary + azk + pensionsA + pensionsB + lumps
 
             var need = year >= w ? annualNeed : s.annualNeedWorkPhase

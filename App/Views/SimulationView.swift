@@ -47,6 +47,47 @@ struct SimulationView: View {
         )
     }
 
+    /// Planungshorizont; ältere gespeicherte Szenarien ohne Horizont rechnen bis zum Modellende.
+    private func horizonBinding(_ inputs: ModelInputs) -> Binding<Int> {
+        Binding(
+            get: {
+                let year = store.scenario?.horizonYear ?? 0
+                return year > 0 ? min(max(year, inputs.startYear), inputs.endYear) : inputs.endYear
+            },
+            set: { store.scenario?.horizonYear = $0 }
+        )
+    }
+
+    private func defaultInheritanceYear(_ inputs: ModelInputs) -> Int {
+        inputs.inheritanceYear >= inputs.startYear ? min(inputs.inheritanceYear, inputs.endYear)
+            : min(inputs.startYear + 20, inputs.endYear)
+    }
+
+    private func inheritanceYearBinding(_ inputs: ModelInputs) -> Binding<Int> {
+        Binding(
+            get: {
+                let year = store.scenario?.inheritanceYear ?? 0
+                return year >= inputs.startYear ? min(year, inputs.endYear) : defaultInheritanceYear(inputs)
+            },
+            set: { store.scenario?.inheritanceYear = $0 }
+        )
+    }
+
+    /// Setzt beim ersten Eintragen eines Erbes auch ein gültiges Jahr.
+    private func inheritanceAmountBinding(_ inputs: ModelInputs) -> Binding<Double> {
+        Binding(
+            get: { store.scenario?.inheritanceAmount ?? 0 },
+            set: { newValue in
+                guard var updated = store.scenario else { return }
+                updated.inheritanceAmount = newValue
+                if updated.inheritanceYear < inputs.startYear || updated.inheritanceYear > inputs.endYear {
+                    updated.inheritanceYear = defaultInheritanceYear(inputs)
+                }
+                store.scenario = updated
+            }
+        )
+    }
+
     @ViewBuilder
     private func form(scenario: Scenario, result: SimulationResult, base: SimulationResult, inputs: ModelInputs) -> some View {
         Form {
@@ -92,6 +133,27 @@ struct SimulationView: View {
                 }
             }
 
+            Section {
+                Stepper(value: horizonBinding(inputs), in: inputs.startYear...inputs.endYear) {
+                    LabeledContent("Geld soll reichen bis") {
+                        Text(verbatim: "\(Fmt.year(result.horizonYear)) · Alter \(result.horizonYear - inputs.personA.birthYear)/\(result.horizonYear - inputs.personB.birthYear)")
+                    }
+                }
+                EuroSlider(title: "Erbe (netto, heutige €)", value: inheritanceAmountBinding(inputs),
+                           range: 0...1_000_000, step: 10_000)
+                if scenario.inheritanceAmount > 0 {
+                    Stepper(value: inheritanceYearBinding(inputs), in: inputs.startYear...inputs.endYear) {
+                        LabeledContent("Erbe im Jahr", value: Fmt.year(inheritanceYearBinding(inputs).wrappedValue))
+                    }
+                }
+                LabeledContent("Höchster Monatsbedarf bis dahin",
+                               value: Fmt.euro(SustainableSpending.maxMonthlyNeed(inputs, scenario: scenario)))
+            } header: {
+                Text("Planungsziel & Erbe")
+            } footer: {
+                Text("Höchster Monatsbedarf: so viel könnt ihr im Ruhestand monatlich ausgeben (ohne PKV), wenn das Depot im Zieljahr aufgebraucht sein darf – bei gleichmäßiger Rendite.")
+            }
+
             Section("Kapitalmarkt") {
                 PercentSlider(title: "Rendite nominal p.a.", value: binding(\.nominalReturn, scenario), range: -0.02...0.12)
                 PercentSlider(title: "Inflation p.a.", value: binding(\.inflation, scenario), range: 0...0.06)
@@ -126,7 +188,7 @@ struct ScenarioSummary: View {
             HStack {
                 Image(systemName: result.isFeasible ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(result.isFeasible ? Color.green : Color.red)
-                Text(verbatim: result.isFeasible ? "Plan trägt bis zum Ende" :
+                Text(verbatim: result.isFeasible ? "Plan trägt bis \(Fmt.year(result.horizonYear))" :
                         "Depot aufgebraucht \(result.depletionYear.map(Fmt.year) ?? "")")
                     .font(.headline)
             }

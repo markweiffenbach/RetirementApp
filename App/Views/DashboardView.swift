@@ -23,6 +23,12 @@ struct DashboardView: View {
         let fullPensionYear = max(derived.pensionStartA, derived.pensionStartB)
         let pensionRow = result.row(fullPensionYear)
         let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+        let horizonYear = result.horizonYear
+        let horizonAge = horizonYear - inputs.personA.birthYear
+        let maxNeed = SustainableSpending.maxMonthlyNeed(inputs, scenario: scenario)
+        let inheritanceDetail: String = scenario.inheritanceAmount > 0
+            ? "ohne PKV · mit Erbe \(Fmt.compact(scenario.inheritanceAmount))"
+            : "ohne PKV · ohne Erbe"
 
         VStack(alignment: .leading, spacing: 16) {
             StatusBanner(result: result, earliest: store.earliestWorkStop)
@@ -38,6 +44,13 @@ struct DashboardView: View {
                 MetricTile(title: "Depot am Ende \(Fmt.year(inputs.endYear))",
                            value: Fmt.compact(result.rows.last.map(store.capital) ?? 0),
                            detail: store.valueSuffix, systemImage: "hourglass.bottomhalf.filled")
+                MetricTile(title: "Depot im Zieljahr \(Fmt.year(horizonYear))",
+                           value: Fmt.compact(result.row(horizonYear).map(store.capital) ?? 0),
+                           detail: "Alter \(horizonAge) · \(store.valueSuffix)",
+                           systemImage: "target", tint: .teal)
+                MetricTile(title: "Höchster Monatsbedarf bis \(Fmt.year(horizonYear))",
+                           value: Fmt.euro(maxNeed), detail: inheritanceDetail,
+                           systemImage: "arrow.up.right.circle", tint: .teal)
                 MetricTile(title: "Frühestes Arbeitsende",
                            value: store.earliestWorkStop.map(Fmt.year) ?? "–",
                            detail: "geplant: \(Fmt.year(scenario.workStopYear))", systemImage: "calendar.badge.clock",
@@ -139,7 +152,7 @@ struct StatusBanner: View {
                 Text(ok ? "Der Plan trägt" : "Achtung: Deckungslücke")
                     .font(.headline)
                 if ok {
-                    Text(verbatim: "Das Depot reicht bei den Excel-Annahmen bis \(Fmt.year(result.rows.last?.year ?? 0)). Niedrigster Stand in der Brückenphase: \(Fmt.compact(result.minimumBridgeCapital)).")
+                    Text(verbatim: "Das Depot reicht bei den Excel-Annahmen bis \(Fmt.year(result.horizonYear)). Niedrigster Stand in der Brückenphase: \(Fmt.compact(result.minimumBridgeCapital)).")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else {

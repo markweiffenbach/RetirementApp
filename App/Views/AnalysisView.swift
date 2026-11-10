@@ -284,7 +284,7 @@ struct MonteCarloView: View {
                         Text(verbatim: Fmt.percent(result.successRate, digits: 0))
                             .font(.largeTitle.bold())
                             .foregroundStyle(result.successRate >= 0.9 ? Color.green : result.successRate >= 0.75 ? Color.orange : Color.red)
-                        Text(verbatim: "In \(Fmt.percent(result.successRate, digits: 0)) der \(result.runs) Läufe reicht das Depot bis zum Modellende.")
+                        Text(verbatim: "In \(Fmt.percent(result.successRate, digits: 0)) der \(result.runs) Läufe reicht das Depot bis \(Fmt.year(result.horizonYear)).")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

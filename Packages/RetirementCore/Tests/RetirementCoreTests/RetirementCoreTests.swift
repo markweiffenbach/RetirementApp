@@ -245,6 +245,120 @@ final class SimulatorTests: XCTestCase {
         }
     }
 
+    func testInheritanceAndExtraFlowsEnterLumpSums() throws {
+        let overrides: [String: CellValue] = [
+            "ErbeAktiv": .number(1), "ErbeJahr": .number(2050), "ErbeNettoReal": .number(50_000)
+        ]
+        let plan = PlanData(personA: Fixtures.personA, personB: Fixtures.personB,
+                            parameters: Fixtures.parameters(overrides: overrides), inputs: [], updatesLog: [],
+                            excelRealCapital: [:], extraFlows: [2030: -1_000],
+                            importedAt: Date(timeIntervalSince1970: 0))
+        let m = try ModelInputs(plan: plan)
+        var s = m.baseScenario
+        XCTAssertEqual(s.inheritanceAmount, 50_000)
+        XCTAssertEqual(s.inheritanceYear, 2050)
+        let with = Simulator.run(m, scenario: s)
+        s.inheritanceAmount = 0
+        let without = Simulator.run(m, scenario: s)
+        XCTAssertEqual(with.row(2050)!.lumpSums - without.row(2050)!.lumpSums, 50_000, accuracy: 0.01)
+        XCTAssertEqual(with.row(2049)!.lumpSums, without.row(2049)!.lumpSums, accuracy: 0.01)
+        XCTAssertEqual(with.row(2030)!.lumpSums, -1_000, accuracy: 0.01, "Mehrbeitrag als Abzug")
+        XCTAssertEqual(with.row(2050)!.totalIncome - without.row(2050)!.totalIncome, 50_000, accuracy: 0.01)
+
+        // Abgeschaltetes Erbe wird nicht übernommen
+        let off = try Fixtures.inputs(overrides: ["ErbeAktiv": .number(0), "ErbeNettoReal": .number(50_000)])
+        XCTAssertEqual(off.baseScenario.inheritanceAmount, 0)
+    }
+
+    func testHorizonLimitsFeasibility() throws {
+        let m = try Fixtures.inputs(overrides: ["ZielJahr": .number(2060)])
+        XCTAssertEqual(m.horizonYear, 2060)
+        XCTAssertEqual(m.baseScenario.horizonYear, 2060)
+
+        var s = m.baseScenario
+        s.monthlyNeed = 9_000
+        s.horizonYear = 0 // bis zum Modellende
+        let full = Simulator.run(m, scenario: s)
+        XCTAssertEqual(full.horizonYear, m.endYear)
+        let depletion = try XCTUnwrap(full.depletionYear)
+        XCTAssertFalse(full.isFeasible)
+        XCTAssertGreaterThan(depletion, m.startYear)
+
+        s.horizonYear = depletion - 1
+        let short = Simulator.run(m, scenario: s)
+        XCTAssertEqual(short.horizonYear, depletion - 1)
+        XCTAssertTrue(short.isFeasible, "bis zum Jahr vor dem Aufbrauchen reicht das Geld")
+        XCTAssertNil(short.depletionYear)
+        XCTAssertGreaterThanOrEqual(short.capitalAtHorizon, 0)
+
+        // Ohne Angabe in der Datei gilt das Modellende
+        XCTAssertEqual(try Fixtures.inputs().horizonYear, 2070)
+    }
+
+    func testSustainableSpendingIsTheFeasibilityLimit() throws {
+        let m = try Fixtures.inputs(overrides: ["ZielJahr": .number(2065)])
+        var s = m.baseScenario
+        let limit = SustainableSpending.maxMonthlyNeed(m, scenario: s)
+        XCTAssertGreaterThan(limit, 0)
+        s.monthlyNeed = limit - 1
+        XCTAssertTrue(Simulator.run(m, scenario: s).isFeasible)
+        s.monthlyNeed = limit + 1
+        XCTAssertFalse(Simulator.run(m, scenario: s).isFeasible)
+
+        // Ein Erbe erhöht den möglichen Bedarf
+        s.inheritanceAmount = 100_000
+        s.inheritanceYear = 2030
+        XCTAssertGreaterThan(SustainableSpending.maxMonthlyNeed(m, scenario: s), limit)
+    }
+
+    func testPurchasingPowerAdjustment() throws {
+        let plain = try Fixtures.inputs()
+        let adjusted = try Fixtures.inputs(overrides: ["KKFlag": .number(1)])
+        XCTAssertFalse(plain.purchasingPowerAdjusted)
+        XCTAssertTrue(adjusted.purchasingPowerAdjusted)
+
+        // Betriebsrente B: nominaler Vertragswert zum Rentenbeginn (2043) → heutige Kaufkraft
+        let base = adjusted.baseScenario
+        let d = DerivedValues(inputs: adjusted, scenario: base)
+        let nominal = DerivedValues(inputs: plain, scenario: plain.baseScenario).bavB
+        XCTAssertEqual(d.bavB, nominal / pow(1.02, 17), accuracy: 1e-9)
+
+        // Bereits in Excel abgezinste Werte bleiben bei gleicher Inflation unverändert …
+        XCTAssertEqual(d.riesterAEffective, DerivedValues(inputs: plain, scenario: plain.baseScenario).riesterAEffective,
+                       accuracy: 1e-9)
+        // … und werden bei anderer Inflation umgerechnet (Riester-Beginn 2041 = 15 Jahre)
+        var higher = base
+        higher.inflation = 0.03
+        let d3 = DerivedValues(inputs: adjusted, scenario: higher)
+        XCTAssertEqual(d3.riesterAEffective / d.riesterAEffective, pow(1.02 / 1.03, 15), accuracy: 1e-9)
+        var plainHigher = plain.baseScenario
+        plainHigher.inflation = 0.03
+        XCTAssertEqual(DerivedValues(inputs: plain, scenario: plainHigher).riesterAEffective,
+                       DerivedValues(inputs: plain, scenario: plain.baseScenario).riesterAEffective, accuracy: 1e-9)
+    }
+
+    func testCapitalPayoutIsDiscountedFromModelStart() throws {
+        let m = try Fixtures.inputs(overrides: [
+            "KKFlag": .number(1), "BAVUAVRaten": .number(1), "BAVMAVRaten": .number(1),
+            "BAVKapNetFactor": .number(0.6), "SAPBAVStart": .number(2040), "SAPBAVFaktor": .number(1),
+            "AlexSAPUAVKapital": .number(10_000), "AlexSAPMAVKapital": .number(5_000)
+        ])
+        let d = DerivedValues(inputs: m, scenario: m.baseScenario)
+        XCTAssertEqual(d.bavPayouts[2040] ?? 0, 9_000 / pow(1.02, 14), accuracy: 0.01)
+    }
+
+    func testMonteCarloUsesHorizon() throws {
+        let m = try Fixtures.inputs(overrides: ["ZielJahr": .number(2050)])
+        var s = m.baseScenario
+        s.monthlyNeed = 4_500
+        let toHorizon = MonteCarlo.run(m, scenario: s, volatility: 0.15, runs: 200)
+        XCTAssertEqual(toHorizon.horizonYear, 2050)
+        s.horizonYear = 0
+        let toEnd = MonteCarlo.run(m, scenario: s, volatility: 0.15, runs: 200)
+        XCTAssertEqual(toEnd.horizonYear, m.endYear)
+        XCTAssertGreaterThanOrEqual(toHorizon.successRate, toEnd.successRate)
+    }
+
     func testValidationDetectsMatch() throws {
         let m = try Fixtures.inputs()
         let result = Simulator.run(m, scenario: m.baseScenario)
@@ -282,6 +396,10 @@ final class XLSXTests: XCTestCase {
         XCTAssertEqual(workbook.sheetNames, ["Assumptions", "Updates-Log", "Simulation (real)"])
         XCTAssertNil(workbook.definedNames["LocalOnly"])
         XCTAssertNil(workbook.definedNames["Range"])
+        XCTAssertEqual(workbook.definedRanges["Range"]?.sheet, "Assumptions")
+        XCTAssertEqual(try workbook.values(inRange: "Range")?.count, 4)
+        XCTAssertNil(try workbook.values(inRange: "GibtEsNicht"))
+        XCTAssertTrue(try PlanImporter.readYearSeries(workbook, years: "Range", values: "GibtEsNicht").isEmpty)
 
         let plan = try PlanImporter.load(workbook: workbook)
         XCTAssertEqual(plan.personA, "Alex")
