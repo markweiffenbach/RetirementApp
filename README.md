@@ -14,7 +14,7 @@ auf dem iPhone importiert und verlässt das Gerät nie.
 | Reiter | Inhalt |
 | --- | --- |
 | **Übersicht** | Ampel „Plan trägt?“, Kennzahlen, **alle Diagramme aus deinem Excel-Dashboard** (z. B. „Wie wird der Bedarf gedeckt?“) originalgetreu nachgezeichnet, Zeitstrahl aller Ereignisse |
-| **Was wäre wenn** | Regler für Arbeitsende, Rente mit 63/67 je Person, Rendite, Inflation, Bedarf, Sparrate und Depotwert. Alles wird live neu berechnet und mit der Excel-Basis verglichen. Szenarien lassen sich speichern. |
+| **Was wäre wenn** | Regler für Arbeitsende, Rente mit 63/67 je Person, Planungshorizont („Geld soll reichen bis“), Erbe (Betrag und Jahr), Rendite, Inflation, Bedarf, Sparrate und Depotwert. Alles wird live neu berechnet und mit der Excel-Basis verglichen, inklusive des höchsten Monatsbedarfs bis zum Zieljahr. Szenarien lassen sich speichern. |
 | **Analysen** | Frühestes machbares Arbeitsende (wie Blatt *RetirementFinder*), alle 4 Kombinationen 63/67, Stresstest Börsencrash (wie *Szenario-Vergleich*), Monte-Carlo-Simulation mit Erfolgswahrscheinlichkeit und Bandbreiten, gespeicherte Szenarien |
 | **Jahre** | Jahr-für-Jahr-Tabelle mit Detailansicht (Einnahmen, Bedarf inkl. PKV, Entnahmen, Abgeltungsteuer, Gewinnanteil) |
 | **Daten** | Renten-Bausteine, Updates-Log, alle Eingaben mit Hinweisen, Abgleich App ↔ Excel, neue Version importieren, alles löschen |
@@ -36,7 +36,17 @@ szenarioabhängigen Formeln aus **„Assumptions“** nach. Dazu gehören Entgel
 Zeitwertkonto-Freistellung bzw. Störfall, AZK-Rentenpunkte, Betriebsrenten-Interpolation,
 beitragsfreie Riester-/Rürup-Verträge, Besteuerungsanteil, PKV inkl. Zuschuss und Altersentlastung,
 die Steuer auf die Direktversicherung nach §32a EStG (Splitting) sowie die Abgeltungsteuer mit
-Teilfreistellung, Sparerpauschbetrag und real abschmelzendem Einstand.
+Teilfreistellung, Sparerpauschbetrag und real abschmelzendem Einstand. Seit November 2026 außerdem:
+die Kaufkraft-Korrektur fester Vertragswerte (Schalter `KKFlag`), die Mehrbeiträge der SIGNAL-Dynamik
+(benannte Bereiche `BAVYears` und `SignalMehrbeitragGlobal`), das Erbe (`ErbeAktiv`, `ErbeJahr`,
+`ErbeNettoReal`) und der Planungshorizont (`ZielJahr`).
+
+**Planungshorizont:** „Plan trägt“, das früheste Arbeitsende und die Erfolgswahrscheinlichkeit der
+Monte-Carlo-Simulation beziehen sich auf das Zieljahr aus Excel (Eingaben „Planungshorizont“, z. B. Alter 95),
+nicht mehr auf das Modell-Endjahr. Fehlt die Angabe in der Datei, gilt wie bisher das Modell-Endjahr.
+
+**Inflationsregler:** Vertragswerte, die Excel schon in heutige Kaufkraft umgerechnet hat, rechnet die App
+bei abweichender Inflation auf die neue Inflation um.
 
 Die Werte liest die App über die **benannten Zellen** der Excel-Datei (z. B. `RealReturn`, `InitialCapital`).
 Zeilen umzusortieren oder neue Einträge im Updates-Log sind also kein Problem.
@@ -130,8 +140,10 @@ Skript versucht es dann eine Stunde später erneut.
 
 ## Excel-Datei aufs iPhone bringen
 
-1. Die Datei liegt bereits in deinem Google Drive (`Rentenplanung.xlsx`). Damit dein Partner bzw. deine Partnerin sie
-   ebenfalls importieren kann, gib sie in Google Drive **nur für ihn** frei (nicht „Jeder mit dem Link“).
+1. Maßgeblich ist das Google Sheet **„Rentenplanung“** in deinem Google Drive – immer von dort frisch als
+   Excel exportieren (siehe unten). Eine ältere Datei `Rentenplanung.xlsx` im Drive ist nicht mehr aktuell.
+   Damit dein Partner bzw. deine Partnerin ebenfalls importieren kann, gib die Tabelle in Google Drive
+   **nur für ihn** frei (nicht „Jeder mit dem Link“).
 2. In der App **„Excel-Datei auswählen“** tippen → *Durchsuchen* → **Drive** (bzw. iCloud Drive).
    Falls Drive dort fehlt: in der Dateien-App unter *… → Bearbeiten* aktivieren.
 3. Nach Änderungen in Excel die Datei speichern und in der App unter **Daten → Neue Version

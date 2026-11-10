@@ -50,11 +50,14 @@ public struct PlanData: Sendable {
     public let excelRealCapital: [Int: Double]
     /// Alle Diagramme der Excel-Datei mit den zuletzt gespeicherten Werten, in Blatt-Reihenfolge.
     public let charts: [ChartModel]
+    /// Feste Zahlungen je Jahr in heutigen € (negativ = Ausgabe), z. B. die Mehrbeiträge einer Vertragsdynamik
+    /// (benannte Bereiche `BAVYears` und `SignalMehrbeitragGlobal`).
+    public let extraFlows: [Int: Double]
     public let importedAt: Date
 
     public init(personA: String, personB: String, parameters: [String: CellValue], inputs: [InputItem],
                 updatesLog: [UpdateLogEntry], excelRealCapital: [Int: Double], charts: [ChartModel] = [],
-                importedAt: Date) {
+                extraFlows: [Int: Double] = [:], importedAt: Date) {
         self.personA = personA
         self.personB = personB
         self.parameters = parameters
@@ -62,6 +65,7 @@ public struct PlanData: Sendable {
         self.updatesLog = updatesLog
         self.excelRealCapital = excelRealCapital
         self.charts = charts
+        self.extraFlows = extraFlows
         self.importedAt = importedAt
     }
 
@@ -83,6 +87,8 @@ public enum PlanImporter {
     public static let inputsSheet = "Eingaben"
     public static let updatesSheet = "Updates-Log"
     public static let simulationSheet = "Simulation (real)"
+    public static let yearRangeName = "BAVYears"
+    public static let extraFlowRangeName = "SignalMehrbeitragGlobal"
 
     public static func load(url: URL) throws -> PlanData {
         try load(workbook: XLSXWorkbook(url: url))
@@ -100,9 +106,11 @@ public enum PlanImporter {
         let updates = (try? readUpdatesLog(workbook)) ?? []
         let excelCapital = (try? readExcelCapital(workbook)) ?? [:]
         let charts = ExcelChartReader.charts(in: workbook)
+        let extraFlows = (try? readYearSeries(workbook, years: yearRangeName, values: extraFlowRangeName)) ?? [:]
 
         let data = PlanData(personA: personA, personB: personB, parameters: parameters, inputs: inputs,
-                            updatesLog: updates, excelRealCapital: excelCapital, charts: charts, importedAt: Date())
+                            updatesLog: updates, excelRealCapital: excelCapital, charts: charts,
+                            extraFlows: extraFlows, importedAt: Date())
         _ = try ModelInputs(plan: data) // prüft, ob alle benötigten Werte vorhanden sind
         return data
     }
@@ -159,6 +167,18 @@ public enum PlanImporter {
                            value: $0.value, source: $0.source, note: $0.note, isActive: latest[$0.parameter] == $0.date)
         }
         .sorted { $0.date > $1.date }
+    }
+
+    /// Liest zwei gleich lange benannte Bereiche (Jahre, Beträge) als Jahr → Betrag; Nullen entfallen.
+    static func readYearSeries(_ workbook: XLSXWorkbook, years: String, values: String) throws -> [Int: Double] {
+        guard let yearCells = try workbook.values(inRange: years),
+              let valueCells = try workbook.values(inRange: values) else { return [:] }
+        var result: [Int: Double] = [:]
+        for (yearCell, valueCell) in zip(yearCells, valueCells) {
+            guard let year = yearCell?.number, let value = valueCell?.number, value != 0 else { continue }
+            result[Int(year.rounded()), default: 0] += value
+        }
+        return result
     }
 
     static func readExcelCapital(_ workbook: XLSXWorkbook) throws -> [Int: Double] {

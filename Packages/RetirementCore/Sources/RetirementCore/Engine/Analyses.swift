@@ -27,6 +27,25 @@ public enum RetirementFinder {
     }
 }
 
+/// Höchster Monatsbedarf, bei dem das Depot bis zum Planungshorizont reicht („kein Restvermögen nötig“).
+public enum SustainableSpending {
+    /// Sucht per Intervallhalbierung den höchsten Monatsbedarf im Ruhestand (heutige €, ohne PKV),
+    /// bei dem das Kapital bis zum Planungshorizont des Szenarios nie negativ wird. 0 = selbst ohne Bedarf zu wenig.
+    public static func maxMonthlyNeed(_ m: ModelInputs, scenario: Scenario, upperBound: Double = 40_000) -> Double {
+        var candidate = scenario
+        candidate.monthlyNeed = 0
+        guard Simulator.run(m, scenario: candidate).isFeasible else { return 0 }
+        var low = 0.0
+        var high = upperBound
+        for _ in 0..<40 {
+            let middle = (low + high) / 2
+            candidate.monthlyNeed = middle
+            if Simulator.run(m, scenario: candidate).isFeasible { low = middle } else { high = middle }
+        }
+        return low
+    }
+}
+
 /// Vergleich der vier Kombinationen aus 63 (mit Abschlag) und 67 (ohne Abschlag).
 public struct PensionChoiceOutcome: Identifiable, Hashable, Sendable {
     public var id: String { "\(personA67)-\(personB67)" }
@@ -95,6 +114,8 @@ public struct MonteCarloResult: Sendable {
     public let p10EndCapital: Double
     /// Verteilung des Jahres, in dem das Kapital aufgebraucht ist (nur gescheiterte Läufe).
     public let depletionYears: [Int: Int]
+    /// Planungshorizont, auf den sich die Erfolgswahrscheinlichkeit bezieht.
+    public let horizonYear: Int
 }
 
 /// Monte-Carlo-Simulation: Jahresrenditen schwanken zufällig um die erwartete Rendite.
@@ -102,9 +123,10 @@ public enum MonteCarlo {
     public static func run(_ m: ModelInputs, scenario: Scenario, volatility: Double, runs: Int = 1000,
                            seed: UInt64 = 42) -> MonteCarloResult {
         let years = m.endYear - m.startYear + 1
+        let horizon = scenario.horizonYear > 0 ? min(scenario.horizonYear, m.endYear) : m.endYear
         guard years > 0, runs > 0 else {
             return MonteCarloResult(runs: 0, successRate: 0, bands: [], medianEndCapital: 0, p10EndCapital: 0,
-                                    depletionYears: [:])
+                                    depletionYears: [:], horizonYear: horizon)
         }
         var generator = SeededGenerator(seed: seed)
         var capitalByYear = Array(repeating: [Double](), count: years)
@@ -149,7 +171,7 @@ public enum MonteCarlo {
         }
         return MonteCarloResult(runs: runs, successRate: Double(successes) / Double(runs), bands: bands,
                                 medianEndCapital: bands.last?.p50 ?? 0, p10EndCapital: bands.last?.p10 ?? 0,
-                                depletionYears: depletion)
+                                depletionYears: depletion, horizonYear: horizon)
     }
 }
 

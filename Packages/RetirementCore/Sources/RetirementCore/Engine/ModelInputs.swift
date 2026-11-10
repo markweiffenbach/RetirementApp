@@ -188,6 +188,15 @@ public struct ModelInputs: Sendable {
     public var fioneer: FioneerAccount
     public var bavPayouts: BAVPayoutPlan
     public var property: PropertySale
+    /// Feste Vertragswerte stehen in Excel bereits in heutiger Kaufkraft (Schalter „KKFlag“).
+    public var purchasingPowerAdjusted: Bool
+    /// Feste Zahlungen je Jahr in heutigen € (negativ = Ausgabe), z. B. Mehrbeiträge einer Vertragsdynamik.
+    public var extraFlows: [Int: Double]
+    /// Erwartetes Erbe (netto, heutige €); 0 = keines.
+    public var inheritanceAmount: Double
+    public var inheritanceYear: Int
+    /// Jahr, bis zu dem das Geld reichen soll (Planungshorizont, höchstens das Modell-Endjahr).
+    public var horizonYear: Int
     public var ruerupA: PensionStream
     public var ruerupDeltaA: Double
     public var ruerupYearsA: Double
@@ -303,6 +312,12 @@ public struct ModelInputs: Sendable {
                                    fioneerMAVBase: o("FioneerKMBasis"), fioneerMAVSlope: o("FioneerKMSlope"))
         property = PropertySale(sellByDefault: o("ImmobilienVerkaufJN") >= 0.5, value: o("ImmobilienWert"),
                                 annualRent: o("ImmobilienMieteJaehrlich", o("ImmobilienMieteMonatlich") * 12))
+        purchasingPowerAdjusted = o("KKFlag") >= 0.5
+        extraFlows = plan.extraFlows
+        inheritanceAmount = o("ErbeAktiv") >= 0.5 ? max(0, o("ErbeNettoReal")) : 0
+        inheritanceYear = Int(o("ErbeJahr").rounded())
+        let horizon = Int(o("ZielJahr", Double(endYear)).rounded())
+        horizonYear = min(max(horizon, startYear), max(startYear, endYear))
         ruerupA = PensionStream(monthlyGross: n("{A}Ruerup"), startYear: i("RuerupStart"),
                                 indexation: n("Idx{A}Ruerup"), netFactor: n("NetFactor{A}Ruerup"))
         ruerupDeltaA = n("{A}RuerupDelta")
@@ -343,6 +358,7 @@ public struct ModelInputs: Sendable {
         Scenario(workStopYear: workStopYear, nominalReturn: nominalReturn, inflation: inflation,
                  monthlyNeed: monthlyNeed, annualNeedWorkPhase: annualNeedWorkPhase, etfMonthly: etfMonthly,
                  initialCapital: initialCapital, personA67: personA.choose67, personB67: personB.choose67,
-                 sellProperty: property.sellByDefault)
+                 sellProperty: property.sellByDefault, inheritanceAmount: inheritanceAmount,
+                 inheritanceYear: inheritanceYear, horizonYear: horizonYear)
     }
 }
