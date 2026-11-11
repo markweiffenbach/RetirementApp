@@ -74,12 +74,22 @@ struct YearDetailView: View {
                 line("Zeitwertkonto", row.azk)
                 line("Renten \(store.personA)", row.pensionsA)
                 line("Renten \(store.personB)", row.pensionsB)
-                line("Einmalzahlungen", row.lumpSums)
-                line("Summe", row.totalIncome, bold: true)
+                line("Einmalzahlungen", row.oneOffPayments)
+                line("Summe", row.grossIncome, bold: true)
             }
-            Section("Ausgaben") {
+            Section {
                 line("Bedarf inkl. PKV", row.need)
+                if row.extraPremiums > 0 {
+                    line("Versicherungs-Mehrbeitrag (SIGNAL-Dynamik)", row.extraPremiums)
+                }
+                line("Summe", row.spending, bold: true)
                 line("ETF-Sparrate", row.etfContribution)
+            } header: {
+                Text("Ausgaben")
+            } footer: {
+                if row.extraPremiums > 0 {
+                    Text("Der Mehrbeitrag ist eine Ausgabe für die Versicherung und keine Einmalzahlung. In Excel steht er als Abzug in der Spalte der Einmalzahlungen.")
+                }
             }
             Section("Depot") {
                 line("Kapital Jahresbeginn", row.beginCapital)

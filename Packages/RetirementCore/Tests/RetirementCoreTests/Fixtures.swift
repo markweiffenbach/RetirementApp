@@ -95,8 +95,14 @@ enum Fixtures {
         """
 
         let header = "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>Jahr</t></is></c><c r=\"P1\" t=\"inlineStr\"><is><t>Depot real</t></is></c><c r=\"R1\" t=\"inlineStr\"><is><t>Szenario A</t></is></c><c r=\"S1\"><v>5</v></c></row><row r=\"6\"><c r=\"R6\" t=\"inlineStr\"><is><t>Szenario B</t></is></c><c r=\"S6\"><v>7</v></c></row>"
-        let simRows = header + (0..<3).map { offset in
-            "<row r=\"\(offset + 2)\"><c r=\"A\(offset + 2)\"><v>\(2026 + offset)</v></c><c r=\"P\(offset + 2)\"><v>\(1000 * (offset + 1))</v></c></row>"
+            // Erläuterungen zu den Diagrammen (benannter Bereich DiagrammHinweise): Titel | Text
+            + "<row r=\"8\"><c r=\"W8\" t=\"inlineStr\"><is><t>wie wird der  BEDARF gedeckt?</t></is></c><c r=\"X8\" t=\"inlineStr\"><is><t>Jede Säule = Ausgaben eines Jahres.</t></is></c></row>"
+            + "<row r=\"9\"><c r=\"W9\" t=\"inlineStr\"><is><t>Gibt es nicht</t></is></c><c r=\"X9\" t=\"inlineStr\"><is><t>Bleibt ohne Wirkung</t></is></c></row>"
+        let simRows = header + (0..<3).map { offset -> String in
+            let marker = offset == 1
+                ? "<c r=\"T3\"><v>2000</v></c><c r=\"U3\" t=\"inlineStr\"><is><t>Arbeitsende</t></is></c>"
+                : "<c r=\"T\(offset + 2)\" t=\"e\"><v>#N/A</v></c>"
+            return "<row r=\"\(offset + 2)\"><c r=\"A\(offset + 2)\"><v>\(2026 + offset)</v></c><c r=\"P\(offset + 2)\"><v>\(1000 * (offset + 1))</v></c>\(marker)</row>"
         }.joined()
 
         func sheetXML(_ rows: String) -> String {
@@ -107,7 +113,7 @@ enum Fixtures {
         <?xml version="1.0" encoding="UTF-8"?>
         <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
         <sheets><sheet name="Assumptions" sheetId="1" r:id="rId1"/><sheet name="Updates-Log" sheetId="2" r:id="rId2"/><sheet name="Simulation (real)" sheetId="3" r:id="rId3"/></sheets>
-        <definedNames>\(definedNames)<definedName name="LocalOnly" localSheetId="0">Assumptions!$C$2</definedName><definedName name="Range">Assumptions!$C$2:$C$5</definedName></definedNames>
+        <definedNames>\(definedNames)<definedName name="LocalOnly" localSheetId="0">Assumptions!$C$2</definedName><definedName name="Range">Assumptions!$C$2:$C$5</definedName><definedName name="DiagrammHinweise">'Simulation (real)'!$W$8:$X$9</definedName></definedNames>
         </workbook>
         """
         let rels = """
@@ -154,6 +160,8 @@ enum Fixtures {
         <c:lineChart><c:grouping val="standard"/>
         <c:ser><c:tx><c:v>Depot</c:v></c:tx><c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="7C44AA"/></a:solidFill><a:prstDash val="dash"/></a:ln></c:spPr>
         <c:cat><c:numRef><c:f>'Simulation (real)'!$A$2:$A$6</c:f></c:numRef></c:cat><c:val><c:numRef><c:f>'Simulation (real)'!$P$2:$P$6</c:f></c:numRef></c:val></c:ser>
+        <c:ser><c:tx><c:v>Meilenstein</c:v></c:tx><c:spPr><a:ln cmpd="sng"><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="7"/></c:marker>
+        <c:cat><c:numRef><c:f>'Simulation (real)'!$A$2:$A$6</c:f></c:numRef></c:cat><c:val><c:numRef><c:f>'Simulation (real)'!$T$2:$T$6</c:f></c:numRef></c:val></c:ser>
         <c:axId val="3"/><c:axId val="4"/></c:lineChart>
         <c:catAx><c:axId val="1"/><c:axPos val="b"/><c:title><c:tx><c:rich><a:p><a:r><a:t>Jahr</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx>
         <c:valAx><c:axId val="2"/><c:axPos val="l"/><c:title><c:tx><c:rich><a:p><a:r><a:t>€ pro Jahr</a:t></a:r></a:p></c:rich></c:tx></c:title></c:valAx>
@@ -165,11 +173,12 @@ enum Fixtures {
         <?xml version="1.0" encoding="UTF-8"?>
         <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart>
         <c:title><c:tx><c:rich><a:p><a:r><a:t>Depot je Szenario</a:t></a:r></a:p></c:rich></c:tx></c:title>
-        <c:plotArea><c:barChart><c:grouping val="clustered"/>
+        <c:plotArea><c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/>
         <c:ser><c:tx><c:v>Wert</c:v></c:tx><c:cat><c:strRef><c:f>'Simulation (real)'!$R$1:$R$6</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>'Simulation (real)'!$S$1:$S$6</c:f></c:numRef></c:val></c:ser>
         <c:ser><c:tx><c:v>Wert</c:v></c:tx><c:cat><c:strRef><c:f>'Simulation (real)'!$R$1:$R$6</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>'Simulation (real)'!$S$1:$S$6</c:f></c:numRef></c:val></c:ser>
+        <c:ser><c:cat><c:strRef><c:f>'Simulation (real)'!$R$1:$R$6</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>'Simulation (real)'!$S$1:$S$6</c:f></c:numRef></c:val></c:ser>
         <c:axId val="1"/><c:axId val="2"/></c:barChart>
-        <c:catAx><c:axId val="1"/><c:axPos val="b"/></c:catAx><c:valAx><c:axId val="2"/><c:axPos val="l"/></c:valAx>
+        <c:catAx><c:axId val="1"/><c:axPos val="l"/></c:catAx><c:valAx><c:axId val="2"/><c:axPos val="b"/><c:title><c:tx><c:rich><a:p><a:r><a:t>Δ €/Monat</a:t></a:r></a:p></c:rich></c:tx></c:title></c:valAx>
         </c:plotArea></c:chart></c:chartSpace>
         """
 

@@ -199,6 +199,15 @@ struct TimelineList: View {
         if d.riesterLumpNet > 0 {
             list.append(Event(year: inputs.riesterA.startYear, title: "Riester \(store.personA): Teilkapital netto \(Fmt.compact(d.riesterLumpNet))", icon: "banknote"))
         }
+        if s.inheritanceAmount > 0 {
+            list.append(Event(year: s.inheritanceYear, title: "Erbe (\(Fmt.compact(s.inheritanceAmount)), heutige Kaufkraft)", icon: "gift"))
+        }
+        let premiumYears = result.rows.filter { $0.extraPremiums > 0 }
+        if let first = premiumYears.first, let last = premiumYears.last {
+            let total = premiumYears.map(\.extraPremiums).reduce(0, +)
+            list.append(Event(year: first.year, title: "Versicherungs-Mehrbeiträge (SIGNAL-Dynamik) bis \(Fmt.year(last.year)), zusammen \(Fmt.compact(total))", icon: "arrow.up.forward"))
+        }
+        list.append(Event(year: result.horizonYear, title: "Ziel: Bis hier soll das Geld reichen (Alter \(result.horizonYear - inputs.personA.birthYear))", icon: "target"))
         if d.propertySaleValue > 0 {
             list.append(Event(year: s.workStopYear, title: "Verkauf der Immobilie (\(Fmt.compact(d.propertySaleValue))), danach Miete", icon: "house"))
         }

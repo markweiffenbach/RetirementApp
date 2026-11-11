@@ -237,12 +237,45 @@ final class SimulatorTests: XCTestCase {
         let chart = ChartFactory.coverage(result, personA: "Alex", personB: "Kim")
         XCTAssertEqual(chart.categories.count, result.rows.count)
         XCTAssertEqual(chart.series.filter { $0.kind == .bar }.count, 6)
-        XCTAssertTrue(chart.hasSecondaryAxis)
-        // Gestapelte Einnahmen + Entnahme decken Bedarf + Sparrate ab (Überschüsse fließen ins Depot)
+        XCTAssertFalse(chart.hasSecondaryAxis, "eine Achse: der Depotstand hat sein eigenes Diagramm")
+        XCTAssertFalse(chart.note.isEmpty)
+        // Die gestapelten Quellen ergeben genau die Ausgaben des Jahres – nie mehr, nie negativ
+        let bars = chart.series.filter { $0.kind == .bar }
+        let line = try XCTUnwrap(chart.series.first { $0.kind == .line })
+        for (index, row) in result.rows.enumerated() {
+            let values = bars.compactMap { $0.value(at: index) }
+            XCTAssertTrue(values.allSatisfy { $0 >= 0 }, "keine negativen Balken im Jahr \(row.year)")
+            XCTAssertEqual(values.reduce(0, +), row.spending, accuracy: 0.01, "Jahr \(row.year)")
+            XCTAssertEqual(line.value(at: index) ?? 0, row.spending, accuracy: 0.01)
+        }
+    }
+
+    func testCoverageChartShowsUncoveredSpendingWhenDepotIsEmpty() throws {
+        let m = try Fixtures.inputs()
+        var s = m.baseScenario
+        s.monthlyNeed = 30_000
+        let result = Simulator.run(m, scenario: s)
+        XCTAssertGreaterThan(result.totalShortfall, 0)
+        let chart = ChartFactory.coverage(result, personA: "Alex", personB: "Kim")
+        let uncovered = try XCTUnwrap(chart.series.first { $0.id == "shortfall" })
+        XCTAssertGreaterThan(uncovered.values.compactMap { $0 }.reduce(0, +), 0)
         for (index, row) in result.rows.enumerated() {
             let stacked = chart.series.filter { $0.kind == .bar }.compactMap { $0.value(at: index) }.reduce(0, +)
-            XCTAssertGreaterThanOrEqual(stacked + 0.01, row.need + row.etfContribution)
+            XCTAssertEqual(stacked, row.spending, accuracy: 0.01)
         }
+    }
+
+    func testCapitalChartHasMilestones() throws {
+        let m = try Fixtures.inputs(overrides: ["ErbeAktiv": .number(1), "ErbeJahr": .number(2050),
+                                                "ErbeNettoReal": .number(50_000)])
+        let result = Simulator.run(m, scenario: m.baseScenario)
+        let chart = ChartFactory.capital(result)
+        XCTAssertEqual(chart.series.count, 1, "nur das Depot in heutiger Kaufkraft")
+        XCTAssertEqual(Array(chart.markers.map(\.label).prefix(2)), ["Arbeitsende", "Erbe"])
+        XCTAssertEqual(chart.markers.first?.category, String(result.scenario.workStopYear))
+        XCTAssertEqual(chart.markers.first?.value ?? 0, result.capitalAtWorkStop, accuracy: 0.01)
+        XCTAssertTrue(chart.markers.last?.label.hasPrefix("Ziel: Alter") ?? false)
+        XCTAssertTrue(chart.markers.allSatisfy { chart.categories.contains($0.category) })
     }
 
     func testInheritanceAndExtraFlowsEnterLumpSums() throws {
@@ -263,6 +296,13 @@ final class SimulatorTests: XCTestCase {
         XCTAssertEqual(with.row(2050)!.lumpSums - without.row(2050)!.lumpSums, 50_000, accuracy: 0.01)
         XCTAssertEqual(with.row(2049)!.lumpSums, without.row(2049)!.lumpSums, accuracy: 0.01)
         XCTAssertEqual(with.row(2030)!.lumpSums, -1_000, accuracy: 0.01, "Mehrbeitrag als Abzug")
+        // Für die Anzeige getrennt: Einmalzahlungen nie negativ, Mehrbeitrag als Ausgabe
+        XCTAssertEqual(with.row(2030)!.oneOffPayments, 0, accuracy: 0.01)
+        XCTAssertEqual(with.row(2030)!.extraPremiums, 1_000, accuracy: 0.01)
+        XCTAssertEqual(with.row(2030)!.spending, with.row(2030)!.need + 1_000, accuracy: 0.01)
+        XCTAssertEqual(with.row(2030)!.grossIncome, without.row(2030)!.grossIncome, accuracy: 0.01)
+        XCTAssertEqual(with.row(2050)!.oneOffPayments - without.row(2050)!.oneOffPayments, 50_000, accuracy: 0.01)
+        XCTAssertEqual(with.row(2050)!.extraPremiums, 0, accuracy: 0.01)
         XCTAssertEqual(with.row(2050)!.totalIncome - without.row(2050)!.totalIncome, 50_000, accuracy: 0.01)
 
         // Abgeschaltetes Erbe wird nicht übernommen
@@ -444,11 +484,50 @@ final class XLSXTests: XCTestCase {
         XCTAssertEqual(line.lineWidth, 2.25, accuracy: 0.001)
         XCTAssertTrue(line.secondaryAxis)
 
+        // Reihe ohne Linie, nur mit Punkten = Meilensteine; Beschriftung aus der Spalte rechts daneben,
+        // Fehlerwerte (#N/A) zählen als „kein Punkt“
+        XCTAssertEqual(combo.markers, [ChartMarker(category: "2027", label: "Arbeitsende", value: 2000)])
+        // Erläuterung aus dem benannten Bereich; beim Titelvergleich zählen Schreibweise und Leerraum nicht
+        XCTAssertEqual(combo.note, "Jede Säule = Ausgaben eines Jahres.")
+        XCTAssertFalse(combo.horizontalBars)
+
         let categories = plan.charts[0]
         XCTAssertFalse(categories.stackedBars)
         XCTAssertEqual(categories.categories, ["Szenario A", "", "", "", "", "Szenario B"])
         XCTAssertEqual(categories.series[0].values.compactMap { $0 }, [5, 7])
         XCTAssertNotEqual(categories.series[0].name, categories.series[1].name, "doppelte Namen werden eindeutig gemacht")
+        // Liegende Balken: Titel der Wert-Achse unten; Reihen ohne Namen bleiben aus der Legende
+        XCTAssertTrue(categories.horizontalBars)
+        XCTAssertEqual(categories.yAxisTitle, "Δ €/Monat")
+        XCTAssertEqual(categories.note, "")
+        XCTAssertEqual(categories.series.map(\.hasName), [true, true, false])
+        XCTAssertEqual(categories.legendSeries.count, 2)
+    }
+
+    func testAxisLabelsPreferRoundYears() {
+        let years = ChartModel(id: "y", title: "", categories: (2026...2080).map { String($0) }, series: [])
+        XCTAssertEqual(years.axisLabels(desired: 6), ["2030", "2040", "2050", "2060", "2070", "2080"])
+        XCTAssertEqual(years.axisLabels(desired: 10).first, "2030")
+        XCTAssertEqual(years.axisLabels(desired: 10).count, 11)
+
+        let names = ChartModel(id: "n", title: "", categories: ["A", "B", "C"], series: [])
+        XCTAssertEqual(names.axisLabels(desired: 6), ["A", "B", "C"])
+        let many = ChartModel(id: "m", title: "", categories: (1...20).map { "K\($0)" }, series: [])
+        XCTAssertEqual(many.axisLabels(desired: 6), ["K1", "K5", "K9", "K13", "K17"])
+
+        XCTAssertEqual(ChartModel.titleKey("  Wie  wird\tder Bedarf GEDECKT? "), "wie wird der bedarf gedeckt?")
+    }
+
+    func testShareChartsAreDetected() {
+        func chart(_ values: [Double?]) -> ChartModel {
+            ChartModel(id: "s", title: "", categories: values.indices.map { String($0) },
+                       series: [ChartSeries(id: "a", name: "Anteil", colorHex: "D15447", values: values)])
+        }
+        XCTAssertTrue(chart([0, 0.12, nil, 0.46]).showsShares, "Anteile zwischen 0 und 1 → Prozent")
+        XCTAssertFalse(chart([0, 1, 1]).showsShares, "nur 0 und 1 sind keine Anteile")
+        XCTAssertFalse(chart([0.5, 7600]).showsShares)
+        XCTAssertFalse(chart([-0.2, 0.4]).showsShares)
+        XCTAssertFalse(chart([nil]).showsShares)
     }
 
     func testCellRangeAndPathResolution() {

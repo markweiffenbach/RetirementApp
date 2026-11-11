@@ -96,12 +96,12 @@ struct SimulationView: View {
             }
 
             Section {
-                ChartCard(model: ChartFactory.comparison(title: "Depotverlauf: dein Szenario vs. Excel-Basis (real, €)", [
-                    (name: "Dein Szenario", color: "2F5597", dash: .solid, result: result),
-                    (name: "Excel-Basis", color: "7F7F7F", dash: .dashed, result: base)
-                ]), subtitle: "live berechnet")
+                ChartCard(model: ChartFactory.comparison(title: "Depot: dein Szenario und die Excel-Basis (heutige Kaufkraft)", [
+                    (name: "Dein Szenario", color: ChartFactory.Palette.depot, dash: .solid, result: result),
+                    (name: "Excel-Basis", color: "8A8A85", dash: .dashed, result: base)
+                ], markers: ChartFactory.milestones(result)), subtitle: "live berechnet")
                 ChartCard(model: ChartFactory.coverage(result, personA: store.personA, personB: store.personB,
-                                                       title: "Wie wird der Bedarf gedeckt? – dein Szenario (real, € pro Jahr)"),
+                                                       title: "Womit werden die Jahresausgaben bezahlt? – dein Szenario (€ pro Jahr)"),
                           subtitle: "live berechnet", height: 320)
             }
             .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
