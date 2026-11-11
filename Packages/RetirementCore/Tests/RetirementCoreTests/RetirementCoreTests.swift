@@ -518,6 +518,18 @@ final class XLSXTests: XCTestCase {
         XCTAssertEqual(ChartModel.titleKey("  Wie  wird\tder Bedarf GEDECKT? "), "wie wird der bedarf gedeckt?")
     }
 
+    func testShareChartsAreDetected() {
+        func chart(_ values: [Double?]) -> ChartModel {
+            ChartModel(id: "s", title: "", categories: values.indices.map { String($0) },
+                       series: [ChartSeries(id: "a", name: "Anteil", colorHex: "D15447", values: values)])
+        }
+        XCTAssertTrue(chart([0, 0.12, nil, 0.46]).showsShares, "Anteile zwischen 0 und 1 → Prozent")
+        XCTAssertFalse(chart([0, 1, 1]).showsShares, "nur 0 und 1 sind keine Anteile")
+        XCTAssertFalse(chart([0.5, 7600]).showsShares)
+        XCTAssertFalse(chart([-0.2, 0.4]).showsShares)
+        XCTAssertFalse(chart([nil]).showsShares)
+    }
+
     func testCellRangeAndPathResolution() {
         let range = CellRange(formula: "'Dashboard-Daten'!$D$4:$D$6")
         XCTAssertEqual(range?.sheet, "Dashboard-Daten")

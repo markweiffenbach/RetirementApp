@@ -42,6 +42,13 @@ public struct ChartModel: Identifiable, Hashable, Sendable {
 
     public var hasSecondaryAxis: Bool { series.contains { $0.secondaryAxis } }
     public var hasBars: Bool { series.contains { $0.kind == .bar } }
+    /// `true`, wenn alle Werte Anteile zwischen 0 und 1 sind (z. B. „Anteil der Pfade“). Solche Diagramme
+    /// werden in Prozent beschriftet statt in Euro.
+    public var showsShares: Bool {
+        let values = series.flatMap { $0.values.compactMap { $0 } }
+        guard let minimum = values.min(), let maximum = values.max() else { return false }
+        return minimum >= 0 && maximum <= 1 && values.contains { $0 != $0.rounded() }
+    }
     /// Reihen, die in die Legende gehören (ohne Reihen, denen das Diagramm keinen Namen gibt).
     public var legendSeries: [ChartSeries] { series.filter(\.hasName) }
 

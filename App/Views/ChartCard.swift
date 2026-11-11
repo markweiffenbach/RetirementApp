@@ -295,7 +295,9 @@ struct ChartCanvas: View {
             AxisMarks(position: .leading) { value in
                 AxisGridLine().foregroundStyle(Color.gray.opacity(0.3))
                 AxisValueLabel {
-                    if let amount = value.as(Double.self) { Text(verbatim: Fmt.axis(amount)) }
+                    if let amount = value.as(Double.self) {
+                        Text(verbatim: model.showsShares ? Fmt.percent(amount, digits: 0) : Fmt.axis(amount))
+                    }
                 }
             }
             AxisMarks(position: .trailing, values: secondaryTicks) { value in
@@ -473,7 +475,8 @@ struct ChartTooltip: View {
                         Circle().fill(ChartPalette.color(series.colorHex, scheme: colorScheme)).frame(width: 7, height: 7)
                         Text(series.hasName ? series.name : "Wert").lineLimit(1)
                         Spacer(minLength: 8)
-                        Text(verbatim: Fmt.euro(value)).monospacedDigit().fontWeight(.semibold)
+                        Text(verbatim: model.showsShares ? Fmt.percent(value, digits: 0) : Fmt.euro(value))
+                            .monospacedDigit().fontWeight(.semibold)
                     }
                     .font(.caption2)
                 }
