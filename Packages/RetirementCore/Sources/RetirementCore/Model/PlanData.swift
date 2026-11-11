@@ -89,6 +89,8 @@ public enum PlanImporter {
     public static let simulationSheet = "Simulation (real)"
     public static let yearRangeName = "BAVYears"
     public static let extraFlowRangeName = "SignalMehrbeitragGlobal"
+    /// Benannter Bereich mit zwei Spalten: Diagrammtitel und Erläuterung (Blatt „Dashboard-Daten“).
+    public static let chartNotesRangeName = "DiagrammHinweise"
 
     public static func load(url: URL) throws -> PlanData {
         try load(workbook: XLSXWorkbook(url: url))
@@ -105,7 +107,13 @@ public enum PlanImporter {
         let inputs = (try? readInputs(workbook)) ?? []
         let updates = (try? readUpdatesLog(workbook)) ?? []
         let excelCapital = (try? readExcelCapital(workbook)) ?? [:]
-        let charts = ExcelChartReader.charts(in: workbook)
+        var charts = ExcelChartReader.charts(in: workbook)
+        // Erläuterungen aus der Tabelle unter das passende Diagramm setzen (Google Sheets exportiert die
+        // Untertitel der Diagramme nicht mit)
+        let notes = (try? readChartNotes(workbook)) ?? [:]
+        for index in charts.indices {
+            if let note = notes[ChartModel.titleKey(charts[index].title)] { charts[index].note = note }
+        }
         let extraFlows = (try? readYearSeries(workbook, years: yearRangeName, values: extraFlowRangeName)) ?? [:]
 
         let data = PlanData(personA: personA, personB: personB, parameters: parameters, inputs: inputs,
@@ -179,6 +187,26 @@ public enum PlanImporter {
             result[Int(year.rounded()), default: 0] += value
         }
         return result
+    }
+
+    /// Liest die Erläuterungen zu den Diagrammen: benannter Bereich mit dem Diagrammtitel in der ersten
+    /// und dem Text in der zweiten Spalte. Ergebnis: Titel-Schlüssel (`ChartModel.titleKey`) → Erläuterung.
+    static func readChartNotes(_ workbook: XLSXWorkbook) throws -> [String: String] {
+        guard let range = workbook.definedRanges[chartNotesRangeName],
+              let cells = try workbook.values(inRange: chartNotesRangeName) else { return [:] }
+        let width = range.end.column - range.start.column + 1
+        guard width >= 2 else { return [:] }
+        var notes: [String: String] = [:]
+        var index = 0
+        while index + 1 < cells.count {
+            if case .string(let title)? = cells[index], case .string(let text)? = cells[index + 1] {
+                let key = ChartModel.titleKey(title)
+                let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !key.isEmpty, !note.isEmpty { notes[key] = note }
+            }
+            index += width
+        }
+        return notes
     }
 
     static func readExcelCapital(_ workbook: XLSXWorkbook) throws -> [Int: Double] {

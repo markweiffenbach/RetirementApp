@@ -487,12 +487,35 @@ final class XLSXTests: XCTestCase {
         // Reihe ohne Linie, nur mit Punkten = Meilensteine; Beschriftung aus der Spalte rechts daneben,
         // Fehlerwerte (#N/A) zählen als „kein Punkt“
         XCTAssertEqual(combo.markers, [ChartMarker(category: "2027", label: "Arbeitsende", value: 2000)])
+        // Erläuterung aus dem benannten Bereich; beim Titelvergleich zählen Schreibweise und Leerraum nicht
+        XCTAssertEqual(combo.note, "Jede Säule = Ausgaben eines Jahres.")
+        XCTAssertFalse(combo.horizontalBars)
 
         let categories = plan.charts[0]
         XCTAssertFalse(categories.stackedBars)
         XCTAssertEqual(categories.categories, ["Szenario A", "", "", "", "", "Szenario B"])
         XCTAssertEqual(categories.series[0].values.compactMap { $0 }, [5, 7])
         XCTAssertNotEqual(categories.series[0].name, categories.series[1].name, "doppelte Namen werden eindeutig gemacht")
+        // Liegende Balken: Titel der Wert-Achse unten; Reihen ohne Namen bleiben aus der Legende
+        XCTAssertTrue(categories.horizontalBars)
+        XCTAssertEqual(categories.yAxisTitle, "Δ €/Monat")
+        XCTAssertEqual(categories.note, "")
+        XCTAssertEqual(categories.series.map(\.hasName), [true, true, false])
+        XCTAssertEqual(categories.legendSeries.count, 2)
+    }
+
+    func testAxisLabelsPreferRoundYears() {
+        let years = ChartModel(id: "y", title: "", categories: (2026...2080).map { String($0) }, series: [])
+        XCTAssertEqual(years.axisLabels(desired: 6), ["2030", "2040", "2050", "2060", "2070", "2080"])
+        XCTAssertEqual(years.axisLabels(desired: 10).first, "2030")
+        XCTAssertEqual(years.axisLabels(desired: 10).count, 11)
+
+        let names = ChartModel(id: "n", title: "", categories: ["A", "B", "C"], series: [])
+        XCTAssertEqual(names.axisLabels(desired: 6), ["A", "B", "C"])
+        let many = ChartModel(id: "m", title: "", categories: (1...20).map { "K\($0)" }, series: [])
+        XCTAssertEqual(many.axisLabels(desired: 6), ["K1", "K5", "K9", "K13", "K17"])
+
+        XCTAssertEqual(ChartModel.titleKey("  Wie  wird\tder Bedarf GEDECKT? "), "wie wird der bedarf gedeckt?")
     }
 
     func testCellRangeAndPathResolution() {

@@ -83,10 +83,15 @@ struct ChartCard: View {
                 }
                 .accessibilityLabel("Vollbild")
             }
-            ChartCanvas(model: model)
-                .frame(height: height)
-            if model.series.count > 1 {
-                ChartLegend(series: model.series)
+            if model.horizontalBars {
+                HorizontalBarChart(model: model)
+                    .frame(height: max(height, CGFloat(model.categories.count) * 40 + 40))
+            } else {
+                ChartCanvas(model: model)
+                    .frame(height: height)
+            }
+            if model.legendSeries.count > 1 {
+                ChartLegend(series: model.legendSeries)
             }
             if !model.note.isEmpty {
                 Text(model.note)
@@ -114,15 +119,22 @@ struct ChartFullScreen: View {
                 if let subtitle {
                     Text(subtitle).font(.caption).foregroundStyle(.secondary)
                 }
-                ChartCanvas(model: model, expanded: true)
-                    .frame(maxHeight: .infinity)
-                if model.series.count > 1 {
-                    ChartLegend(series: model.series)
+                if model.horizontalBars {
+                    HorizontalBarChart(model: model, expanded: true)
+                        .frame(maxHeight: .infinity)
+                } else {
+                    ChartCanvas(model: model, expanded: true)
+                        .frame(maxHeight: .infinity)
+                }
+                if model.legendSeries.count > 1 {
+                    ChartLegend(series: model.legendSeries)
                 }
                 if !model.note.isEmpty {
                     Text(model.note).font(.caption).foregroundStyle(.secondary)
                 }
-                Text("Tipp: iPhone quer halten für mehr Platz. Antippen und ziehen zeigt die Werte.")
+                Text(model.horizontalBars
+                     ? "Tipp: iPhone quer halten für mehr Platz."
+                     : "Tipp: iPhone quer halten für mehr Platz. Antippen und ziehen zeigt die Werte.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -186,12 +198,11 @@ struct ChartCanvas: View {
         return maximum
     }
 
-    private var xLabels: [String] {
-        let count = model.categories.count
-        let desired = expanded ? 10 : 6
-        guard count > desired else { return model.categories }
-        let step = Int((Double(count) / Double(desired)).rounded(.up))
-        return model.categories.enumerated().filter { $0.offset % step == 0 }.map(\.element)
+    private var xLabels: [String] { model.axisLabels(desired: expanded ? 10 : 6) }
+
+    /// Bei wenigen nebeneinanderstehenden Balken steht der Wert direkt über dem Balken.
+    private var showsBarValues: Bool {
+        !model.stackedBars && !bars.isEmpty && bars.count * model.categories.count <= 10
     }
 
     private var secondaryTicks: [Double] {
@@ -241,6 +252,10 @@ struct ChartCanvas: View {
                             BarMark(x: .value("Kategorie", category), y: .value("Wert", value))
                                 .foregroundStyle(color(series))
                                 .position(by: .value("Reihe", series.id))
+                                .annotation(position: .top, spacing: 2,
+                                            overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                                    if showsBarValues { BarValueLabel(text: Fmt.barLabel(value)) }
+                                }
                         }
                     }
                 }
@@ -302,6 +317,128 @@ struct ChartCanvas: View {
     }
 }
 
+/// Liegende Balken (z. B. die Rangliste der Sensitivitätsanalyse): Die Kategorien stehen links untereinander
+/// und bleiben lesbar, jeder Balken trägt seinen Wert.
+struct HorizontalBarChart: View {
+    let model: ChartModel
+    var expanded = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// Ein Balkenstück mit festem Anfang und Ende. Gestapelte Werte werden hier selbst aneinandergereiht:
+    /// positive nach rechts, negative nach links von der Nulllinie.
+    private struct Segment: Identifiable {
+        let id: String
+        let category: String
+        let seriesID: String
+        let colorHex: String
+        let start: Double
+        let end: Double
+        let value: Double
+    }
+
+    private var segments: [Segment] {
+        let bars = model.series.filter { $0.kind == .bar }
+        var result: [Segment] = []
+        for (index, category) in model.categories.enumerated() {
+            var positive = 0.0
+            var negative = 0.0
+            for series in bars {
+                guard let value = series.value(at: index), value != 0 else { continue }
+                var start = min(0, value)
+                var end = max(0, value)
+                if model.stackedBars {
+                    if value > 0 {
+                        start = positive
+                        end = positive + value
+                        positive = end
+                    } else {
+                        end = negative
+                        start = negative + value
+                        negative = start
+                    }
+                }
+                result.append(Segment(id: "\(index)|\(series.id)", category: category, seriesID: series.id,
+                                      colorHex: series.colorHex, start: start, end: end, value: value))
+            }
+        }
+        return result
+    }
+
+    private var hasNegativeValues: Bool { segments.contains { $0.value < 0 } }
+
+    private func label(_ value: Double) -> String {
+        hasNegativeValues ? Fmt.signedBarLabel(value) : Fmt.barLabel(value)
+    }
+
+    var body: some View {
+        Chart {
+            ForEach(segments) { segment in
+                if model.stackedBars {
+                    BarMark(xStart: .value("Von", segment.start), xEnd: .value("Bis", segment.end),
+                            y: .value("Kategorie", segment.category))
+                        .foregroundStyle(ChartPalette.color(segment.colorHex, scheme: colorScheme))
+                        .annotation(position: segment.value < 0 ? .leading : .trailing, spacing: 3,
+                                    overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                            BarValueLabel(text: label(segment.value))
+                        }
+                } else {
+                    BarMark(xStart: .value("Von", segment.start), xEnd: .value("Bis", segment.end),
+                            y: .value("Kategorie", segment.category))
+                        .foregroundStyle(ChartPalette.color(segment.colorHex, scheme: colorScheme))
+                        .position(by: .value("Reihe", segment.seriesID))
+                        .annotation(position: segment.value < 0 ? .leading : .trailing, spacing: 3,
+                                    overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                            BarValueLabel(text: label(segment.value))
+                        }
+                }
+            }
+            if hasNegativeValues {
+                RuleMark(x: .value("Null", 0.0))
+                    .foregroundStyle(Color.primary.opacity(0.45))
+                    .lineStyle(StrokeStyle(lineWidth: 1))
+            }
+        }
+        .chartXAxis {
+            AxisMarks { value in
+                AxisGridLine().foregroundStyle(Color.gray.opacity(0.3))
+                AxisValueLabel {
+                    if let amount = value.as(Double.self) { Text(verbatim: Fmt.axis(amount)) }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading) { value in
+                AxisValueLabel {
+                    if let category = value.as(String.self) {
+                        Text(category)
+                            .font(.caption2)
+                            .multilineTextAlignment(.trailing)
+                            .lineLimit(2)
+                            .frame(width: expanded ? 180 : 112, alignment: .trailing)
+                    }
+                }
+            }
+        }
+        .chartXAxisLabel(position: .bottom, alignment: .center) {
+            if !model.yAxisTitle.isEmpty { Text(model.yAxisTitle) }
+        }
+        .chartLegend(.hidden)
+    }
+}
+
+/// Zahl direkt an einem Balken.
+private struct BarValueLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
+
 /// Beschriftung eines Meilensteins im Diagramm.
 private struct MarkerLabel: View {
     let text: String
@@ -334,7 +471,7 @@ struct ChartTooltip: View {
                 if let value = series.value(at: index), value != 0 || series.kind != .bar {
                     HStack(spacing: 6) {
                         Circle().fill(ChartPalette.color(series.colorHex, scheme: colorScheme)).frame(width: 7, height: 7)
-                        Text(series.name).lineLimit(1)
+                        Text(series.hasName ? series.name : "Wert").lineLimit(1)
                         Spacer(minLength: 8)
                         Text(verbatim: Fmt.euro(value)).monospacedDigit().fontWeight(.semibold)
                     }

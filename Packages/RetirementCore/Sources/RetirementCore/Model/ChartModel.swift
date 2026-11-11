@@ -19,10 +19,13 @@ public struct ChartModel: Identifiable, Hashable, Sendable {
     public var markers: [ChartMarker]
     /// Ein Satz, der erklärt, wie das Diagramm zu lesen ist (steht unter dem Diagramm).
     public var note: String
+    /// Liegende Balken (Kategorien untereinander), z. B. die Rangliste der Sensitivitätsanalyse.
+    public var horizontalBars: Bool
 
     public init(id: String, title: String, xAxisTitle: String = "", yAxisTitle: String = "",
                 secondaryAxisTitle: String = "", stackedBars: Bool = true, categories: [String],
-                series: [ChartSeries], sheet: String? = nil, markers: [ChartMarker] = [], note: String = "") {
+                series: [ChartSeries], sheet: String? = nil, markers: [ChartMarker] = [], note: String = "",
+                horizontalBars: Bool = false) {
         self.id = id
         self.title = title
         self.xAxisTitle = xAxisTitle
@@ -34,10 +37,34 @@ public struct ChartModel: Identifiable, Hashable, Sendable {
         self.sheet = sheet
         self.markers = markers
         self.note = note
+        self.horizontalBars = horizontalBars
     }
 
     public var hasSecondaryAxis: Bool { series.contains { $0.secondaryAxis } }
     public var hasBars: Bool { series.contains { $0.kind == .bar } }
+    /// Reihen, die in die Legende gehören (ohne Reihen, denen das Diagramm keinen Namen gibt).
+    public var legendSeries: [ChartSeries] { series.filter(\.hasName) }
+
+    /// Kategorien, die an der Achse beschriftet werden – höchstens etwa `desired` Stück. Jahre werden auf
+    /// runde Werte gelegt (2030, 2040, …), alles andere gleichmäßig ausgedünnt.
+    public func axisLabels(desired: Int) -> [String] {
+        let count = categories.count
+        guard desired > 0, count > desired else { return categories }
+        let years = categories.compactMap { Int($0) }
+        if years.count == count, years.allSatisfy({ (1900...2200).contains($0) }) {
+            for step in [5, 10, 20, 25, 50] {
+                let picked = categories.filter { (Int($0) ?? 1) % step == 0 }
+                if !picked.isEmpty, picked.count <= desired + 1 { return picked }
+            }
+        }
+        let step = Int((Double(count) / Double(desired)).rounded(.up))
+        return categories.enumerated().filter { $0.offset % step == 0 }.map(\.element)
+    }
+
+    /// Vergleichsschlüssel für Diagrammtitel: Groß-/Kleinschreibung und Leerraum spielen keine Rolle.
+    public static func titleKey(_ title: String) -> String {
+        title.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
 }
 
 /// Meilenstein in einem Diagramm: ein beschrifteter Punkt an einer Kategorie (z. B. dem Jahr des Arbeitsendes).
@@ -81,9 +108,12 @@ public struct ChartSeries: Identifiable, Hashable, Sendable {
     public var secondaryAxis: Bool
     /// Ein Wert je Kategorie (`nil` = keine Daten, z. B. leere Zelle).
     public var values: [Double?]
+    /// `false`, wenn das Diagramm der Reihe keinen Namen gibt („Reihe 1“ ist dann nur ein Platzhalter und
+    /// gehört nicht in die Legende).
+    public var hasName: Bool
 
     public init(id: String, name: String, kind: Kind = .line, colorHex: String, lineWidth: Double = 2,
-                dash: Dash = .solid, secondaryAxis: Bool = false, values: [Double?]) {
+                dash: Dash = .solid, secondaryAxis: Bool = false, values: [Double?], hasName: Bool = true) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -92,6 +122,7 @@ public struct ChartSeries: Identifiable, Hashable, Sendable {
         self.dash = dash
         self.secondaryAxis = secondaryAxis
         self.values = values
+        self.hasName = hasName
     }
 
     public func value(at index: Int) -> Double? {
@@ -165,9 +196,14 @@ enum ExcelChartReader {
         var secondaryAxisIDs: Set<String> = []
         var primaryValueAxis: XMLElementNode?
         var secondaryValueAxis: XMLElementNode?
+        // Wert-Achse unten/oben: bei liegenden Balken die einzige Wert-Achse (bei Punktdiagrammen die x-Achse)
+        var horizontalValueAxis: XMLElementNode?
         for axis in plotArea.children("valAx") {
             let position = axis.child("axPos")?.attribute("val")
-            if position == "b" || position == "t" { continue }
+            if position == "b" || position == "t" {
+                horizontalValueAxis = horizontalValueAxis ?? axis
+                continue
+            }
             if position == "r" {
                 if let axisID = axis.child("axId")?.attribute("val") { secondaryAxisIDs.insert(axisID) }
                 secondaryValueAxis = secondaryValueAxis ?? axis
@@ -181,6 +217,7 @@ enum ExcelChartReader {
         var series: [ChartSeries] = []
         var categories: [String] = []
         var stacked = false
+        var horizontal = false
         var pointSeries: [(values: [Double?], labels: [String], name: String)] = []
 
         for group in plotArea.children {
@@ -194,6 +231,7 @@ enum ExcelChartReader {
             if kind == .bar, let grouping = group.child("grouping")?.attribute("val") {
                 stacked = stacked || grouping.lowercased().contains("stacked")
             }
+            if kind == .bar, group.child("barDir")?.attribute("val") == "bar" { horizontal = true }
             let groupAxes = Set(group.children("axId").compactMap { $0.attribute("val") })
             let onSecondary = !groupAxes.isDisjoint(with: secondaryAxisIDs)
 
@@ -232,10 +270,10 @@ enum ExcelChartReader {
 
         return ChartModel(id: id, title: text(of: chart.child("title")),
                           xAxisTitle: text(of: categoryAxis?.child("title")),
-                          yAxisTitle: text(of: primaryValueAxis?.child("title")),
+                          yAxisTitle: text(of: (primaryValueAxis ?? horizontalValueAxis)?.child("title")),
                           secondaryAxisTitle: text(of: secondaryValueAxis?.child("title")),
                           stackedBars: stacked, categories: categories, series: series, sheet: sheet,
-                          markers: markers)
+                          markers: markers, horizontalBars: horizontal)
     }
 
     /// - Returns: `pointLabels` ist gesetzt, wenn die Reihe keine Linie, sondern nur Punkte zeichnet
@@ -255,12 +293,15 @@ enum ExcelChartReader {
         }
 
         var name = "Reihe \(index + 1)"
+        var hasName = false
         if let tx = node.child("tx") {
             if let formula = tx.descendants("f").first?.text, let reference = CellReference(formula: formula),
                let cell = try? workbook.value(at: reference), !cell.text.isEmpty {
                 name = cell.text
+                hasName = true
             } else if let literal = tx.descendants("v").first?.text, !literal.isEmpty {
                 name = literal
+                hasName = true
             }
         }
 
@@ -280,7 +321,7 @@ enum ExcelChartReader {
 
         let series = ChartSeries(id: "\(index)|\(valueFormula)", name: name, kind: kind, colorHex: color.uppercased(),
                                  lineWidth: max(1, widthEMU / 12_700), dash: dash, secondaryAxis: secondary,
-                                 values: values)
+                                 values: values, hasName: hasName)
 
         var pointLabels: [String]?
         let symbol = node.child("marker")?.child("symbol")?.attribute("val") ?? "none"
