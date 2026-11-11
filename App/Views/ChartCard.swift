@@ -5,11 +5,41 @@ import SwiftUI
 extension Color {
     /// Farbe aus Hex-Wert wie „1F77B4“.
     init(hex: String) {
+        let (red, green, blue) = ChartPalette.channels(hex)
+        self.init(red: red, green: green, blue: blue)
+    }
+}
+
+/// Farben der Diagramme. Excel und die App liefern die helle Stufe; im Dunkelmodus wird die dazu passende
+/// dunkle Stufe gewählt, damit Linien und Balken auf dunklem Grund lesbar bleiben.
+enum ChartPalette {
+    /// Helle Stufe → dunkle Stufe derselben Farbe.
+    private static let darkSteps: [(light: String, dark: String)] = [
+        ("2A78D6", "3987E5"), ("EB6834", "D95926"), ("1BAF7A", "199E70"), ("EDA100", "C98500"),
+        ("E87BA4", "D55181"), ("008300", "008300"), ("6250D6", "9085E9"), ("E34948", "E66767"),
+        ("D03B3B", "E66767")
+    ]
+
+    static func channels(_ hex: String) -> (Double, Double, Double) {
         let cleaned = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")).prefix(6)
         let value = UInt64(cleaned, radix: 16) ?? 0x7F7F7F
-        self.init(red: Double((value >> 16) & 0xFF) / 255,
-                  green: Double((value >> 8) & 0xFF) / 255,
-                  blue: Double(value & 0xFF) / 255)
+        return (Double((value >> 16) & 0xFF) / 255, Double((value >> 8) & 0xFF) / 255, Double(value & 0xFF) / 255)
+    }
+
+    static func color(_ hex: String, scheme: ColorScheme) -> Color {
+        let (red, green, blue) = channels(hex)
+        // Fast schwarze Linien (z. B. „Jahresausgaben“) folgen der Textfarbe – sonst im Dunkelmodus unsichtbar
+        if max(red, green, blue) < 0.2 { return .primary }
+        guard scheme == .dark else { return Color(red: red, green: green, blue: blue) }
+        for step in darkSteps {
+            let (r, g, b) = channels(step.light)
+            // Excel rundet Farbwerte beim Export, daher mit kleiner Toleranz vergleichen
+            if abs(r - red) < 0.02, abs(g - green) < 0.02, abs(b - blue) < 0.02 { return Color(hex: step.dark) }
+        }
+        // Unbekannte, sehr dunkle Farben aufhellen
+        let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        guard luminance < 0.3 else { return Color(red: red, green: green, blue: blue) }
+        return Color(red: red + (1 - red) * 0.45, green: green + (1 - green) * 0.45, blue: blue + (1 - blue) * 0.45)
     }
 }
 
@@ -55,7 +85,15 @@ struct ChartCard: View {
             }
             ChartCanvas(model: model)
                 .frame(height: height)
-            ChartLegend(series: model.series)
+            if model.series.count > 1 {
+                ChartLegend(series: model.series)
+            }
+            if !model.note.isEmpty {
+                Text(model.note)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(14)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
@@ -78,7 +116,12 @@ struct ChartFullScreen: View {
                 }
                 ChartCanvas(model: model, expanded: true)
                     .frame(maxHeight: .infinity)
-                ChartLegend(series: model.series)
+                if model.series.count > 1 {
+                    ChartLegend(series: model.series)
+                }
+                if !model.note.isEmpty {
+                    Text(model.note).font(.caption).foregroundStyle(.secondary)
+                }
                 Text("Tipp: iPhone quer halten für mehr Platz. Antippen und ziehen zeigt die Werte.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -100,6 +143,25 @@ struct ChartCanvas: View {
     let model: ChartModel
     var expanded = false
     @State private var selection: String?
+    @Environment(\.colorScheme) private var colorScheme
+
+    private func color(_ series: ChartSeries) -> Color { ChartPalette.color(series.colorHex, scheme: colorScheme) }
+
+    /// Meilensteine mit der Seite, auf der ihre Beschriftung steht: liegen zwei dicht beieinander,
+    /// wandert die zweite unter den Punkt, damit sich die Texte nicht überdecken.
+    private var placedMarkers: [(marker: ChartMarker, below: Bool)] {
+        var result: [(marker: ChartMarker, below: Bool)] = []
+        var previous: (index: Int, below: Bool)?
+        let minimumGap = max(4, model.categories.count / (expanded ? 9 : 5))
+        for marker in model.markers {
+            guard let index = model.categories.firstIndex(of: marker.category) else { continue }
+            var below = false
+            if let previous, index - previous.index < minimumGap { below = !previous.below }
+            result.append((marker, below))
+            previous = (index, below)
+        }
+        return result
+    }
 
     private var bars: [ChartSeries] { model.series.filter { $0.kind == .bar } }
     private var lines: [ChartSeries] { model.series.filter { $0.kind != .bar } }
@@ -138,6 +200,34 @@ struct ChartCanvas: View {
         return Fmt.niceTicks(upTo: maximum).map { $0 * secondaryScale }
     }
 
+    /// Meilensteine als Punkt mit Beschriftung (oder als senkrechte Linie, wenn kein Wert bekannt ist).
+    @ChartContentBuilder
+    private var markerMarks: some ChartContent {
+        ForEach(placedMarkers, id: \.marker.id) { entry in
+            if let value = entry.marker.value {
+                // Heller Ring trennt den Punkt von der Linie darunter
+                PointMark(x: .value("Kategorie", entry.marker.category), y: .value("Wert", value))
+                    .foregroundStyle(Color(.secondarySystemBackground))
+                    .symbolSize(expanded ? 150 : 110)
+                PointMark(x: .value("Kategorie", entry.marker.category), y: .value("Wert", value))
+                    .foregroundStyle(Color.primary.opacity(0.75))
+                    .symbolSize(expanded ? 70 : 50)
+                    .annotation(position: entry.below ? .bottom : .top, spacing: 4,
+                                overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                        MarkerLabel(text: entry.marker.label)
+                    }
+            } else {
+                RuleMark(x: .value("Kategorie", entry.marker.category))
+                    .foregroundStyle(Color.primary.opacity(0.35))
+                    .lineStyle(StrokeStyle(lineWidth: 1))
+                    .annotation(position: .top, spacing: 2,
+                                overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                        MarkerLabel(text: entry.marker.label)
+                    }
+            }
+        }
+    }
+
     var body: some View {
         let scale = secondaryScale
         Chart {
@@ -146,10 +236,10 @@ struct ChartCanvas: View {
                     if let value = series.value(at: index) {
                         if model.stackedBars {
                             BarMark(x: .value("Kategorie", category), y: .value("Wert", value))
-                                .foregroundStyle(Color(hex: series.colorHex))
+                                .foregroundStyle(color(series))
                         } else {
                             BarMark(x: .value("Kategorie", category), y: .value("Wert", value))
-                                .foregroundStyle(Color(hex: series.colorHex))
+                                .foregroundStyle(color(series))
                                 .position(by: .value("Reihe", series.id))
                         }
                     }
@@ -161,13 +251,14 @@ struct ChartCanvas: View {
                         LineMark(x: .value("Kategorie", category),
                                  y: .value("Wert", series.secondaryAxis ? value * scale : value),
                                  series: .value("Reihe", series.id))
-                            .foregroundStyle(Color(hex: series.colorHex))
+                            .foregroundStyle(color(series))
                             .lineStyle(StrokeStyle(lineWidth: series.lineWidth, lineCap: .round,
                                                    dash: series.dash.pattern(lineWidth: series.lineWidth)))
                             .interpolationMethod(.linear)
                     }
                 }
             }
+            markerMarks
             if let selection {
                 RuleMark(x: .value("Kategorie", selection))
                     .foregroundStyle(Color.primary.opacity(0.35))
@@ -195,15 +286,32 @@ struct ChartCanvas: View {
             AxisMarks(position: .trailing, values: secondaryTicks) { value in
                 AxisValueLabel {
                     if let amount = value.as(Double.self) {
-                        Text(verbatim: Fmt.axis(amount / scale)).foregroundStyle(Color(hex: "7C44AA"))
+                        Text(verbatim: Fmt.axis(amount / scale)).foregroundStyle(.secondary)
                     }
                 }
             }
         }
-        .chartXAxisLabel(model.xAxisTitle, alignment: .center)
-        .chartYAxisLabel(position: .leading) {
-            Text(model.yAxisTitle)
+        .chartXAxisLabel(position: .bottom, alignment: .center) {
+            if !model.xAxisTitle.isEmpty { Text(model.xAxisTitle) }
         }
+        .chartYAxisLabel(position: .leading) {
+            if !model.yAxisTitle.isEmpty { Text(model.yAxisTitle) }
+        }
+        .chartYScale(domain: .automatic(includesZero: true))
+        .chartLegend(.hidden)
+    }
+}
+
+/// Beschriftung eines Meilensteins im Diagramm.
+private struct MarkerLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
     }
 }
 
@@ -211,15 +319,21 @@ struct ChartCanvas: View {
 struct ChartTooltip: View {
     let model: ChartModel
     let category: String
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let index = model.categories.firstIndex(of: category) ?? 0
         VStack(alignment: .leading, spacing: 3) {
             Text(category).font(.caption.weight(.bold))
+            ForEach(model.markers.filter { $0.category == category }) { marker in
+                Label(marker.label, systemImage: "flag.fill")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
             ForEach(model.series) { series in
                 if let value = series.value(at: index), value != 0 || series.kind != .bar {
                     HStack(spacing: 6) {
-                        Circle().fill(Color(hex: series.colorHex)).frame(width: 7, height: 7)
+                        Circle().fill(ChartPalette.color(series.colorHex, scheme: colorScheme)).frame(width: 7, height: 7)
                         Text(series.name).lineLimit(1)
                         Spacer(minLength: 8)
                         Text(verbatim: Fmt.euro(value)).monospacedDigit().fontWeight(.semibold)
@@ -256,17 +370,19 @@ struct ChartLegend: View {
 
 private struct LegendSwatch: View {
     let series: ChartSeries
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let color = ChartPalette.color(series.colorHex, scheme: colorScheme)
         if series.kind == .bar {
-            RoundedRectangle(cornerRadius: 2).fill(Color(hex: series.colorHex))
+            RoundedRectangle(cornerRadius: 2).fill(color)
         } else {
             Canvas { context, size in
                 var path = Path()
                 path.move(to: CGPoint(x: 0, y: size.height / 2))
                 path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
                 let width = min(3, series.lineWidth)
-                context.stroke(path, with: .color(Color(hex: series.colorHex)),
+                context.stroke(path, with: .color(color),
                                style: StrokeStyle(lineWidth: width, lineCap: .round,
                                                   dash: series.dash.pattern(lineWidth: width)))
             }

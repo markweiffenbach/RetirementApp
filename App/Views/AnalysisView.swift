@@ -208,9 +208,9 @@ struct StressTestView: View {
 
         Form {
             Section {
-                ChartCard(model: ChartFactory.comparison(title: "Depotverlauf mit und ohne Crash (real, €)", [
-                    (name: "Mit Crash", color: "C00000", dash: .solid, result: crash),
-                    (name: "Ohne Crash", color: "2E75B6", dash: .dashed, result: base)
+                ChartCard(model: ChartFactory.comparison(title: "Depot mit und ohne Crash (heutige Kaufkraft)", [
+                    (name: "Mit Crash", color: ChartFactory.Palette.comparison, dash: .solid, result: crash),
+                    (name: "Ohne Crash", color: ChartFactory.Palette.depot, dash: .dashed, result: base)
                 ]), subtitle: "live berechnet")
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 .listRowBackground(Color.clear)

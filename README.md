@@ -13,7 +13,7 @@ auf dem iPhone importiert und verlässt das Gerät nie.
 
 | Reiter | Inhalt |
 | --- | --- |
-| **Übersicht** | Ampel „Plan trägt?“, Kennzahlen, **alle Diagramme aus deinem Excel-Dashboard** (z. B. „Wie wird der Bedarf gedeckt?“) originalgetreu nachgezeichnet, Zeitstrahl aller Ereignisse |
+| **Übersicht** | Ampel „Plan trägt?“, Kennzahlen, **alle Diagramme aus deinem Excel-Dashboard** (z. B. „Womit werden die Jahresausgaben bezahlt?“) nachgezeichnet, Meilensteine wie Arbeitsende, Erbe und Zieljahr als beschriftete Punkte, Zeitstrahl aller Ereignisse |
 | **Was wäre wenn** | Regler für Arbeitsende, Rente mit 63/67 je Person, Planungshorizont („Geld soll reichen bis“), Erbe (Betrag und Jahr), Rendite, Inflation, Bedarf, Sparrate und Depotwert. Alles wird live neu berechnet und mit der Excel-Basis verglichen, inklusive des höchsten Monatsbedarfs bis zum Zieljahr. Szenarien lassen sich speichern. |
 | **Analysen** | Frühestes machbares Arbeitsende (wie Blatt *RetirementFinder*), alle 4 Kombinationen 63/67, Stresstest Börsencrash (wie *Szenario-Vergleich*), Monte-Carlo-Simulation mit Erfolgswahrscheinlichkeit und Bandbreiten, gespeicherte Szenarien |
 | **Jahre** | Jahr-für-Jahr-Tabelle mit Detailansicht (Einnahmen, Bedarf inkl. PKV, Entnahmen, Abgeltungsteuer, Gewinnanteil) |

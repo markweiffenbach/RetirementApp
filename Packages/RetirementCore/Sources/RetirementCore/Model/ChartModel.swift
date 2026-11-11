@@ -15,10 +15,14 @@ public struct ChartModel: Identifiable, Hashable, Sendable {
     public var series: [ChartSeries]
     /// Tabellenblatt, auf dem das Diagramm in Excel liegt (nur bei Excel-Diagrammen).
     public var sheet: String?
+    /// Beschriftete Meilensteine (z. B. „Arbeitsende“), die als Punkt mit Text ins Diagramm gezeichnet werden.
+    public var markers: [ChartMarker]
+    /// Ein Satz, der erklärt, wie das Diagramm zu lesen ist (steht unter dem Diagramm).
+    public var note: String
 
     public init(id: String, title: String, xAxisTitle: String = "", yAxisTitle: String = "",
                 secondaryAxisTitle: String = "", stackedBars: Bool = true, categories: [String],
-                series: [ChartSeries], sheet: String? = nil) {
+                series: [ChartSeries], sheet: String? = nil, markers: [ChartMarker] = [], note: String = "") {
         self.id = id
         self.title = title
         self.xAxisTitle = xAxisTitle
@@ -28,10 +32,28 @@ public struct ChartModel: Identifiable, Hashable, Sendable {
         self.categories = categories
         self.series = series
         self.sheet = sheet
+        self.markers = markers
+        self.note = note
     }
 
     public var hasSecondaryAxis: Bool { series.contains { $0.secondaryAxis } }
     public var hasBars: Bool { series.contains { $0.kind == .bar } }
+}
+
+/// Meilenstein in einem Diagramm: ein beschrifteter Punkt an einer Kategorie (z. B. dem Jahr des Arbeitsendes).
+public struct ChartMarker: Identifiable, Hashable, Sendable {
+    public var id: String { "\(category)|\(label)" }
+    /// Kategorie der x-Achse, an der der Meilenstein liegt (z. B. „2036“).
+    public var category: String
+    public var label: String
+    /// Höhe des Punktes auf der y-Achse; `nil` = nur senkrechte Markierung.
+    public var value: Double?
+
+    public init(category: String, label: String, value: Double? = nil) {
+        self.category = category
+        self.label = label
+        self.value = value
+    }
 }
 
 public struct ChartSeries: Identifiable, Hashable, Sendable {
@@ -99,6 +121,18 @@ public struct CellRange: Hashable, Sendable {
         self.end = CellAddress(column: max(start.column, end.column), row: max(start.row, end.row))
     }
 
+    init(sheet: String, start: CellAddress, end: CellAddress) {
+        self.sheet = sheet
+        self.start = start
+        self.end = end
+    }
+
+    /// Derselbe Bereich, um `columns` Spalten nach rechts verschoben.
+    func shifted(columns: Int) -> CellRange {
+        CellRange(sheet: sheet, start: CellAddress(column: start.column + columns, row: start.row),
+                  end: CellAddress(column: end.column + columns, row: end.row))
+    }
+
     /// Zelladressen zeilenweise von links oben nach rechts unten.
     public var addresses: [CellAddress] {
         (start.row...end.row).flatMap { row in
@@ -147,6 +181,7 @@ enum ExcelChartReader {
         var series: [ChartSeries] = []
         var categories: [String] = []
         var stacked = false
+        var pointSeries: [(values: [Double?], labels: [String], name: String)] = []
 
         for group in plotArea.children {
             let kind: ChartSeries.Kind
@@ -166,7 +201,12 @@ enum ExcelChartReader {
                 guard let parsed = parseSeries(node, index: series.count, kind: kind, secondary: onSecondary,
                                                workbook: workbook) else { continue }
                 if parsed.categories.count > categories.count { categories = parsed.categories }
-                series.append(parsed.series)
+                if let labels = parsed.pointLabels {
+                    // Reihe ohne Linie, nur mit Punkten: beschriftete Meilensteine statt einer Datenreihe
+                    pointSeries.append((parsed.series.values, labels, parsed.series.name))
+                } else {
+                    series.append(parsed.series)
+                }
             }
         }
         guard !series.isEmpty else { return nil }
@@ -174,17 +214,35 @@ enum ExcelChartReader {
             categories = (1...(series.map(\.values.count).max() ?? 1)).map(String.init)
         }
         trimEmptyCategories(&categories, &series)
+        // Balkenreihen ohne einen einzigen Wert (z. B. „Nicht gedeckt“, solange das Depot reicht) weglassen,
+        // damit die Legende nur zeigt, was im Diagramm zu sehen ist
+        let filled = series.filter { item in item.kind != .bar || item.values.contains { ($0 ?? 0) != 0 } }
+        if !filled.isEmpty { series = filled }
         disambiguateNames(&series)
+
+        var markers: [ChartMarker] = []
+        for points in pointSeries {
+            for (index, value) in points.values.enumerated() where index < categories.count {
+                guard let value else { continue }
+                let text = index < points.labels.count ? points.labels[index] : ""
+                markers.append(ChartMarker(category: categories[index], label: text.isEmpty ? points.name : text,
+                                           value: value))
+            }
+        }
 
         return ChartModel(id: id, title: text(of: chart.child("title")),
                           xAxisTitle: text(of: categoryAxis?.child("title")),
                           yAxisTitle: text(of: primaryValueAxis?.child("title")),
                           secondaryAxisTitle: text(of: secondaryValueAxis?.child("title")),
-                          stackedBars: stacked, categories: categories, series: series, sheet: sheet)
+                          stackedBars: stacked, categories: categories, series: series, sheet: sheet,
+                          markers: markers)
     }
 
+    /// - Returns: `pointLabels` ist gesetzt, wenn die Reihe keine Linie, sondern nur Punkte zeichnet
+    ///   (Meilensteine). Die Beschriftungen stehen im Tabellenblatt in der Spalte rechts neben den Werten.
     private static func parseSeries(_ node: XMLElementNode, index: Int, kind: ChartSeries.Kind, secondary: Bool,
-                                    workbook: XLSXWorkbook) -> (series: ChartSeries, categories: [String])? {
+                                    workbook: XLSXWorkbook)
+        -> (series: ChartSeries, categories: [String], pointLabels: [String]?)? {
         let valueNode = node.child("val") ?? node.child("yVal")
         let categoryNode = node.child("cat") ?? node.child("xVal")
         guard let valueFormula = valueNode?.descendants("f").first?.text,
@@ -223,7 +281,16 @@ enum ExcelChartReader {
         let series = ChartSeries(id: "\(index)|\(valueFormula)", name: name, kind: kind, colorHex: color.uppercased(),
                                  lineWidth: max(1, widthEMU / 12_700), dash: dash, secondaryAxis: secondary,
                                  values: values)
-        return (series, categories)
+
+        var pointLabels: [String]?
+        let symbol = node.child("marker")?.child("symbol")?.attribute("val") ?? "none"
+        if kind == .line, line?.child("noFill") != nil, symbol != "none" {
+            pointLabels = cells(valueRange.shifted(columns: 1), workbook: workbook).map { value in
+                if case .string(let text)? = value { return text.trimmingCharacters(in: .whitespaces) }
+                return ""
+            }
+        }
+        return (series, categories, pointLabels)
     }
 
     /// Entfernt Kategorien am Ende, für die keine Reihe einen Wert hat (z. B. Jahre nach dem Modellende).

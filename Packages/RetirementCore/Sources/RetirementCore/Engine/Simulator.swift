@@ -10,7 +10,12 @@ public struct YearRow: Identifiable, Hashable, Sendable {
     public let azk: Double
     public let pensionsA: Double
     public let pensionsB: Double
+    /// Saldo aller Einmalflüsse wie in Excel-Spalte „Lump“: Einmalzahlungen abzüglich Versicherungs-Mehrbeiträge.
     public let lumpSums: Double
+    /// Nur die Einmalzahlungen (Kapitalauszahlungen, Erbe, Immobilienverkauf) – nie negativ.
+    public let oneOffPayments: Double
+    /// Versicherungs-Mehrbeiträge des Jahres (z. B. SIGNAL-Dynamik) als positive Ausgabe.
+    public let extraPremiums: Double
     public let totalIncome: Double
     public let need: Double
     public let etfContribution: Double
@@ -32,6 +37,13 @@ public struct YearRow: Identifiable, Hashable, Sendable {
     public let nominalFlowFactor: Double
     /// Umrechnungsfaktor für Kapital zum Jahresende.
     public let nominalCapitalFactor: Double
+
+    /// Alle Ausgaben des Jahres: Bedarf (inkl. Miete und PKV) plus Versicherungs-Mehrbeiträge.
+    public var spending: Double { need + extraPremiums }
+    /// Einnahmen ohne Abzug der Mehrbeiträge (diese stehen in `spending`).
+    public var grossIncome: Double { totalIncome + extraPremiums }
+    /// Teil der Ausgaben, der tatsächlich aus dem Depot bezahlt wird (ohne Steuer auf den Verkauf).
+    public var depotFunding: Double { max(0, min(withdrawal - shortfall, spending - min(spending, grossIncome))) }
 }
 
 public struct SimulationResult: Sendable {
@@ -147,6 +159,7 @@ public enum Simulator {
                 + (year == m.riesterA.startYear ? d.riesterLumpNet : 0) + (d.bavPayouts[year] ?? 0)
                 + (year == w ? d.propertySaleValue : 0) + (d.extraFlows[year] ?? 0) + inheritance
             let income = salary + azk + pensionsA + pensionsB + lumps
+            let extraPremiums = max(0, -(d.extraFlows[year] ?? 0))
 
             var need = year >= w ? annualNeed : s.annualNeedWorkPhase
             if year >= w {
@@ -199,6 +212,7 @@ public enum Simulator {
             rows.append(YearRow(
                 year: year, ageA: year - m.personA.birthYear, ageB: year - m.personB.birthYear,
                 salary: salary, azk: azk, pensionsA: pensionsA, pensionsB: pensionsB, lumpSums: lumps,
+                oneOffPayments: max(0, lumps + extraPremiums), extraPremiums: extraPremiums,
                 totalIncome: income, need: need, etfContribution: etf, extraContribution: extra,
                 withdrawal: withdrawal, netFlow: netFlow, beginCapital: capital, endCapital: end,
                 unclampedEndCapital: unclamped, costBasis: costBasis, gainRatio: gainRatio,
