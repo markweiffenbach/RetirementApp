@@ -32,7 +32,7 @@ public enum PlanDataError: Error, LocalizedError {
         case .personsNotDetected:
             return "Die beiden Personen konnten in der Excel-Datei nicht erkannt werden (benannte Zellen wie „…AZKPoints_63“ und „…Statutory_63“ fehlen)."
         case .missingParameters(let names):
-            return "In der Excel-Datei fehlen benannte Zellen: \(names.prefix(12).joined(separator: ", "))\(names.count > 12 ? " …" : "")"
+            return "In der Excel-Datei fehlen benannte Zellen: \(names.prefix(12).joined(separator: ", "))\(names.count > 12 ? " …" : ""). Die App braucht die Tabelle im Stand ab 14.11.2026 (ein Modell, Blatt „Simulation“)."
         }
     }
 }
@@ -46,17 +46,15 @@ public struct PlanData: Sendable {
     public let parameters: [String: CellValue]
     public let inputs: [InputItem]
     public let updatesLog: [UpdateLogEntry]
-    /// Von Excel berechnetes reales Endkapital je Jahr (Blatt „Simulation (real)“), zur Plausibilisierung.
+    /// In der Datei gespeichertes Depot je Jahresende in heutigen € (Blatt „Simulation“), zum Abgleich der Rechnung.
     public let excelRealCapital: [Int: Double]
-    /// Alle Diagramme der Excel-Datei mit den zuletzt gespeicherten Werten, in Blatt-Reihenfolge.
-    public let charts: [ChartModel]
     /// Feste Zahlungen je Jahr in heutigen € (negativ = Ausgabe), z. B. die Mehrbeiträge einer Vertragsdynamik
     /// (benannte Bereiche `BAVYears` und `SignalMehrbeitragGlobal`).
     public let extraFlows: [Int: Double]
     public let importedAt: Date
 
     public init(personA: String, personB: String, parameters: [String: CellValue], inputs: [InputItem],
-                updatesLog: [UpdateLogEntry], excelRealCapital: [Int: Double], charts: [ChartModel] = [],
+                updatesLog: [UpdateLogEntry], excelRealCapital: [Int: Double],
                 extraFlows: [Int: Double] = [:], importedAt: Date) {
         self.personA = personA
         self.personB = personB
@@ -64,7 +62,6 @@ public struct PlanData: Sendable {
         self.inputs = inputs
         self.updatesLog = updatesLog
         self.excelRealCapital = excelRealCapital
-        self.charts = charts
         self.extraFlows = extraFlows
         self.importedAt = importedAt
     }
@@ -86,11 +83,11 @@ public struct PlanData: Sendable {
 public enum PlanImporter {
     public static let inputsSheet = "Eingaben"
     public static let updatesSheet = "Updates-Log"
-    public static let simulationSheet = "Simulation (real)"
+    public static let simulationSheet = "Simulation"
+    /// Kopfzeile der Spalte mit dem Depot am Jahresende in heutigen € (Blatt „Simulation“).
+    public static let capitalColumnHeader = "Depot Jahresende (heutige"
     public static let yearRangeName = "BAVYears"
     public static let extraFlowRangeName = "SignalMehrbeitragGlobal"
-    /// Benannter Bereich mit zwei Spalten: Diagrammtitel und Erläuterung (Blatt „Dashboard-Daten“).
-    public static let chartNotesRangeName = "DiagrammHinweise"
 
     public static func load(url: URL) throws -> PlanData {
         try load(workbook: XLSXWorkbook(url: url))
@@ -107,17 +104,10 @@ public enum PlanImporter {
         let inputs = (try? readInputs(workbook)) ?? []
         let updates = (try? readUpdatesLog(workbook)) ?? []
         let excelCapital = (try? readExcelCapital(workbook)) ?? [:]
-        var charts = ExcelChartReader.charts(in: workbook)
-        // Erläuterungen aus der Tabelle unter das passende Diagramm setzen (Google Sheets exportiert die
-        // Untertitel der Diagramme nicht mit)
-        let notes = (try? readChartNotes(workbook)) ?? [:]
-        for index in charts.indices {
-            if let note = notes[ChartModel.titleKey(charts[index].title)] { charts[index].note = note }
-        }
         let extraFlows = (try? readYearSeries(workbook, years: yearRangeName, values: extraFlowRangeName)) ?? [:]
 
         let data = PlanData(personA: personA, personB: personB, parameters: parameters, inputs: inputs,
-                            updatesLog: updates, excelRealCapital: excelCapital, charts: charts,
+                            updatesLog: updates, excelRealCapital: excelCapital,
                             extraFlows: extraFlows, importedAt: Date())
         _ = try ModelInputs(plan: data) // prüft, ob alle benötigten Werte vorhanden sind
         return data
@@ -145,7 +135,8 @@ public enum PlanImporter {
         var items: [InputItem] = []
         var category = ""
         for row in 1...max(1, sheet.maxRow) {
-            if let header = sheet.value(column: 1, row: row)?.text, !header.isEmpty, row > 5 {
+            // Abschnittsüberschriften stehen als Text in Spalte A; Zahlen dort sind Jahre von Tabellenzeilen
+            if case .string(let header)? = sheet.value(column: 1, row: row), !header.isEmpty, row > 5 {
                 category = header
             }
             guard row > 5, let label = sheet.value(column: 2, row: row)?.text, !label.isEmpty,
@@ -189,32 +180,21 @@ public enum PlanImporter {
         return result
     }
 
-    /// Liest die Erläuterungen zu den Diagrammen: benannter Bereich mit dem Diagrammtitel in der ersten
-    /// und dem Text in der zweiten Spalte. Ergebnis: Titel-Schlüssel (`ChartModel.titleKey`) → Erläuterung.
-    static func readChartNotes(_ workbook: XLSXWorkbook) throws -> [String: String] {
-        guard let range = workbook.definedRanges[chartNotesRangeName],
-              let cells = try workbook.values(inRange: chartNotesRangeName) else { return [:] }
-        let width = range.end.column - range.start.column + 1
-        guard width >= 2 else { return [:] }
-        var notes: [String: String] = [:]
-        var index = 0
-        while index + 1 < cells.count {
-            if case .string(let title)? = cells[index], case .string(let text)? = cells[index + 1] {
-                let key = ChartModel.titleKey(title)
-                let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !key.isEmpty, !note.isEmpty { notes[key] = note }
-            }
-            index += width
-        }
-        return notes
-    }
-
+    /// Liest das Depot je Jahresende aus dem Blatt „Simulation“. Die Spalte wird über ihre Kopfzeile gefunden,
+    /// damit zusätzliche Spalten in der Tabelle den Abgleich nicht stören.
     static func readExcelCapital(_ workbook: XLSXWorkbook) throws -> [Int: Double] {
         let sheet = try workbook.sheet(named: simulationSheet)
+        var column: Int?
+        for (address, value) in sheet.cells {
+            guard case .string(let header) = value, header.hasPrefix(capitalColumnHeader),
+                  let cell = CellAddress(address), cell.row == 1 else { continue }
+            column = cell.column
+        }
+        guard let column else { return [:] }
         var result: [Int: Double] = [:]
         for row in 2...max(2, sheet.maxRow) {
             guard let year = sheet.value(column: 1, row: row)?.number,
-                  let capital = sheet.value(column: 16, row: row)?.number else { continue }
+                  let capital = sheet.value(column: column, row: row)?.number else { continue }
             result[Int(year)] = capital
         }
         return result

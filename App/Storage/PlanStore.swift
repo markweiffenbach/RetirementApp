@@ -2,42 +2,43 @@ import Foundation
 import Observation
 import RetirementCore
 
-/// Ein vom Nutzer gespeichertes Szenario.
-struct SavedScenario: Identifiable, Codable, Hashable {
-    var id = UUID()
-    var name: String
-    var scenario: Scenario
-    var createdAt = Date()
-}
-
-/// Zentrale App-Daten: importierter Plan, aktuelles Szenario und Ergebnisse.
+/// Zentrale App-Daten: der importierte Plan, die aktuellen Eingaben und das Ergebnis daraus.
+///
+/// Es gibt nur einen Plan: Die Eingaben starten mit den Werten aus der Excel-Datei, lassen sich im Reiter
+/// „Eingaben“ verstellen und bleiben gespeichert. Alle Ansichten rechnen mit den aktuellen Eingaben.
 @MainActor
 @Observable
 final class PlanStore {
     private(set) var plan: PlanData?
     private(set) var inputs: ModelInputs?
     private(set) var validation: ValidationReport?
-    private(set) var baseResult: SimulationResult?
     private(set) var result: SimulationResult?
     private(set) var earliestWorkStop: Int?
+    private(set) var maxMonthlyNeed: Double = 0
     private(set) var isLoading = false
     var errorMessage: String?
     var showNominal = false
     /// Per „Öffnen mit“ empfangene Datei, die nach dem Entsperren importiert wird.
     var pendingImport: URL?
 
-    var savedScenarios: [SavedScenario] = [] {
-        didSet { persistScenarios() }
-    }
-
-    /// Das gerade bearbeitete „Was wäre wenn“-Szenario.
+    /// Die aktuellen Eingaben. Jede Änderung rechnet alles neu und wird gespeichert.
     var scenario: Scenario? {
-        didSet { recalculate() }
+        didSet {
+            guard scenario != oldValue else { return }
+            recalculate()
+            persistScenario()
+        }
     }
 
     var hasPlan: Bool { plan != nil }
     var personA: String { plan?.personA ?? "Person A" }
     var personB: String { plan?.personB ?? "Person B" }
+
+    /// `true`, wenn die Eingaben vom Stand der Excel-Datei abweichen.
+    var isModified: Bool {
+        guard let scenario, let inputs else { return false }
+        return scenario != inputs.baseScenario
+    }
 
     // MARK: - Laden & Import
 
@@ -45,10 +46,13 @@ final class PlanStore {
         guard plan == nil else { return }
         do {
             guard let data = try SecureStorage.read(SecureStorage.workbookFile) else { return }
-            try await apply(data: data)
-            if let scenarioData = try SecureStorage.read(SecureStorage.scenariosFile) {
-                savedScenarios = (try? JSONDecoder().decode([SavedScenario].self, from: scenarioData)) ?? []
+            SecureStorage.removeLegacyFiles()
+            // Gespeicherte Eingaben weiterverwenden, sofern sie zu dieser App-Version passen
+            var stored: Scenario?
+            if let saved = try? SecureStorage.read(SecureStorage.inputsFile) {
+                stored = try? JSONDecoder().decode(Scenario.self, from: saved)
             }
+            try await apply(data: data, stored: stored)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -59,8 +63,10 @@ final class PlanStore {
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         do {
             let data = try Data(contentsOf: url)
-            try await apply(data: data)
+            // Eine neu importierte Datei ist der neue Stand: Die Eingaben starten wieder mit ihren Werten
+            try await apply(data: data, stored: nil)
             try SecureStorage.write(data, to: SecureStorage.workbookFile)
+            persistScenario()
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
@@ -74,7 +80,7 @@ final class PlanStore {
         try? FileManager.default.removeItem(at: url)
     }
 
-    private func apply(data: Data) async throws {
+    private func apply(data: Data, stored: Scenario?) async throws {
         isLoading = true
         defer { isLoading = false }
         let (plan, inputs) = try await Task.detached(priority: .userInitiated) {
@@ -84,9 +90,10 @@ final class PlanStore {
         self.plan = plan
         self.inputs = inputs
         validation = ValidationReport.compare(plan: plan, inputs: inputs)
-        baseResult = Simulator.run(inputs, scenario: inputs.baseScenario)
-        earliestWorkStop = RetirementFinder.earliestFeasibleYear(inputs, scenario: inputs.baseScenario)
-        scenario = inputs.baseScenario
+        var start = stored ?? inputs.baseScenario
+        start.stress = nil
+        scenario = start
+        recalculate()
     }
 
     func deleteAllData() {
@@ -94,42 +101,34 @@ final class PlanStore {
         plan = nil
         inputs = nil
         validation = nil
-        baseResult = nil
+        scenario = nil
         result = nil
         earliestWorkStop = nil
-        scenario = nil
-        savedScenarios = []
+        maxMonthlyNeed = 0
     }
 
-    // MARK: - Szenarien
+    // MARK: - Eingaben
 
-    func resetScenario() {
+    /// Setzt alle Eingaben auf den Stand der Excel-Datei zurück.
+    func resetToWorkbook() {
         scenario = inputs?.baseScenario
-    }
-
-    func saveCurrentScenario(named name: String) {
-        guard let scenario else { return }
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        savedScenarios.append(SavedScenario(name: trimmed.isEmpty ? "Szenario \(savedScenarios.count + 1)" : trimmed,
-                                            scenario: scenario))
-    }
-
-    func run(_ scenario: Scenario) -> SimulationResult? {
-        guard let inputs else { return nil }
-        return Simulator.run(inputs, scenario: scenario)
     }
 
     private func recalculate() {
         guard let inputs, let scenario else {
             result = nil
+            earliestWorkStop = nil
+            maxMonthlyNeed = 0
             return
         }
         result = Simulator.run(inputs, scenario: scenario)
+        earliestWorkStop = RetirementFinder.earliestFeasibleYear(inputs, scenario: scenario)
+        maxMonthlyNeed = SustainableSpending.maxMonthlyNeed(inputs, scenario: scenario)
     }
 
-    private func persistScenarios() {
-        guard plan != nil, let data = try? JSONEncoder().encode(savedScenarios) else { return }
-        try? SecureStorage.write(data, to: SecureStorage.scenariosFile)
+    private func persistScenario() {
+        guard plan != nil, let scenario, let data = try? JSONEncoder().encode(scenario) else { return }
+        try? SecureStorage.write(data, to: SecureStorage.inputsFile)
     }
 
     // MARK: - Anzeige real / nominal

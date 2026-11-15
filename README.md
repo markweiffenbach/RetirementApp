@@ -13,51 +13,65 @@ auf dem iPhone importiert und verlässt das Gerät nie.
 
 | Reiter | Inhalt |
 | --- | --- |
-| **Übersicht** | Ampel „Plan trägt?“, Kennzahlen, **alle Diagramme aus deinem Excel-Dashboard** (z. B. „Womit werden die Jahresausgaben bezahlt?“) nachgezeichnet, Meilensteine wie Arbeitsende, Erbe und Zieljahr als beschriftete Punkte, unter jedem Diagramm ein Satz, wie es zu lesen ist (aus dem Blatt *Dashboard-Daten*, benannter Bereich `DiagrammHinweise`), Zeitstrahl aller Ereignisse |
-| **Was wäre wenn** | Regler für Arbeitsende, Rente mit 63/67 je Person, Planungshorizont („Geld soll reichen bis“), Erbe (Betrag und Jahr), Rendite, Inflation, Bedarf, Sparrate und Depotwert. Alles wird live neu berechnet und mit der Excel-Basis verglichen, inklusive des höchsten Monatsbedarfs bis zum Zieljahr. Szenarien lassen sich speichern. |
-| **Analysen** | Frühestes machbares Arbeitsende (wie Blatt *RetirementFinder*), alle 4 Kombinationen 63/67, Stresstest Börsencrash (wie *Szenario-Vergleich*), Monte-Carlo-Simulation mit Erfolgswahrscheinlichkeit und Bandbreiten, gespeicherte Szenarien |
-| **Jahre** | Jahr-für-Jahr-Tabelle mit Detailansicht (Einnahmen, Bedarf inkl. PKV, Entnahmen, Abgeltungsteuer, Gewinnanteil) |
-| **Daten** | Renten-Bausteine, Updates-Log, alle Eingaben mit Hinweisen, Abgleich App ↔ Excel, neue Version importieren, alles löschen |
+| **Übersicht** | Ampel „Plan trägt?“, Kennzahlen (Depot bei Arbeitsende, im Zieljahr, höchster Monatsbedarf, frühestes Arbeitsende), die beiden Diagramme des Dashboards live gerechnet („Wie entwickelt sich das Depot?“ mit Meilensteinen, „Womit werden die Jahresausgaben bezahlt?“), Zeitstrahl aller Ereignisse |
+| **Eingaben** | Alle Stellgrößen an einer Stelle: Arbeitsende, Rente mit 63/67 je Person, Bedarf, Sparrate, Depotwert, Rendite, Inflation, Immobilie (verkaufen ja/nein, Jahr, Preis, Miete, wegfallende Eigentümerkosten), Planungshorizont und Erbe. Startwerte kommen aus der Excel-Datei; jede Änderung rechnet alles sofort neu und bleibt gespeichert. „Excel-Stand“ setzt alles zurück. |
+| **Analysen** | Frühestes machbares Arbeitsende, alle 4 Kombinationen 63/67, Stresstest Börsencrash, Monte-Carlo-Simulation mit Erfolgswahrscheinlichkeit und Bandbreiten – jeweils für die aktuellen Eingaben |
+| **Jahre** | Jahr-für-Jahr-Tabelle mit Detailansicht (Einnahmen vor und nach Steuern, Bedarf inkl. PKV und Miete, Einzahlung oder Entnahme, Abgeltungsteuer, Gewinnanteil) |
+| **Daten** | Renten-Bausteine, Updates-Log, alle Eingaben der Tabelle mit Hinweisen, Abgleich App ↔ Tabelle, neue Version importieren, alles löschen |
 
 Alle Beträge lassen sich in **heutigen €** (real) oder **nominal** anzeigen.
 
+### Ein Plan statt Basis und Szenario
+
+Die App kennt – wie die Tabelle seit dem 14.11.2026 – nur noch **einen Plan**. Es gibt keinen Vergleich
+„Excel-Basis gegen Was-wäre-wenn“ und keine gespeicherten Szenarien mehr: Die Eingaben starten mit den
+Werten der importierten Datei, lassen sich im Reiter *Eingaben* verstellen, und alle Reiter zeigen das
+Ergebnis für genau diese Eingaben. Ein neuer Import setzt die Eingaben auf den Stand der neuen Datei.
+
 ### Diagramme
 
-Die App liest die Diagramme direkt aus der Excel-Datei (Titel, Achsen, Farben, Strichart, gestapelte
-Balken, zweite y-Achse) und zeichnet sie mit den dort gespeicherten Werten nach – in der Reihenfolge
-wie auf dem Blatt. Neue Diagramme in Excel erscheinen nach dem nächsten Import automatisch in der App.
-Antippen und Ziehen zeigt die Werte eines Jahres; der Pfeil oben rechts öffnet das Diagramm im Vollbild
-(auch quer). Die Live-Grafiken unter „Was wäre wenn“ verwenden denselben Aufbau.
+Die Diagramme werden nicht mehr aus der Datei gelesen, sondern aus der laufenden Rechnung erzeugt – im
+selben Aufbau und mit denselben Farben wie im Dashboard der Tabelle. Antippen und Ziehen zeigt die Werte
+eines Jahres; der Pfeil oben rechts öffnet das Diagramm im Vollbild (auch quer).
 
 ### Wie die App rechnet
 
-Der Rechenkern (`Packages/RetirementCore`) bildet das Blatt **„Simulation (real)“** samt der
-szenarioabhängigen Formeln aus **„Assumptions“** nach. Dazu gehören Entgeltpunkte, Zugangsfaktor,
-Zeitwertkonto-Freistellung bzw. Störfall, AZK-Rentenpunkte, Betriebsrenten-Interpolation,
-beitragsfreie Riester-/Rürup-Verträge, Besteuerungsanteil, PKV inkl. Zuschuss und Altersentlastung,
-die Steuer auf die Direktversicherung nach §32a EStG (Splitting) sowie die Abgeltungsteuer mit
-Teilfreistellung, Sparerpauschbetrag und real abschmelzendem Einstand. Seit November 2026 außerdem:
-die Kaufkraft-Korrektur fester Vertragswerte (Schalter `KKFlag`), die Mehrbeiträge der SIGNAL-Dynamik
-(benannte Bereiche `BAVYears` und `SignalMehrbeitragGlobal`), das Erbe (`ErbeAktiv`, `ErbeJahr`,
-`ErbeNettoReal`) und der Planungshorizont (`ZielJahr`).
+Der Rechenkern (`Packages/RetirementCore`) rechnet denselben Weg wie das Blatt **„Simulation“** samt der
+Herleitungen aus **„Berechnung“**, die von den Eingaben abhängen:
+
+* **Start am Datum des Depotstands:** Vom Startjahr zählt nur der Rest (`StartAnteil`) – Rendite, Sparrate,
+  Einnahmen und Ausgaben anteilig.
+* **Einnahmen brutto:** Gehalt (netto), Zeitwertkonto (Freistellung oder Auszahlung auf einmal), Renten je
+  Vertrag – im Startjahr anteilig ab dem Monat des Rentenbeginns –, Kapitalauszahlungen, Erbe und
+  Immobilienverkauf. Die Rentenanpassung der gesetzlichen Rente wirkt ab heute.
+* **Einkommensteuer nach Tarif** (§32a EStG, Splitting, Soli mit Freigrenze und Milderungszone,
+  Fünftelregelung für einmaliges Kapital der Versorgungskonten und die Auszahlung des Zeitwertkontos auf
+  einmal): Steuer auf alle Einkünfte des Jahres minus Steuer auf die Gehälter allein. Abgezogen werden der
+  absetzbare Teil der PKV-Beiträge und Pauschbeträge.
+* **Ausgaben:** bis zum Arbeitsende Netto-Gehälter minus Sparrate, danach Bedarf plus PKV (abzüglich
+  Zuschuss der Rentenversicherung, der der Rente folgt); nach einem Immobilienverkauf zusätzlich Miete
+  minus wegfallende Eigentümerkosten; dazu die Mehrbeiträge der SIGNAL-Dynamik.
+* **Depot:** Was über die Ausgaben hinaus hereinkommt, fließt ins Depot; was fehlt, wird entnommen – mit
+  Abgeltungsteuer auf den Gewinnanteil (Teilfreistellung, Sparerpauschbetrag, real abschmelzender Einstand).
+
+**Immobilie:** Verkaufsjahr und Preis sind frei wählbar (Preis in heutiger Kaufkraft oder als Euro-Betrag
+zum Verkaufszeitpunkt). Der Erlös fließt im Verkaufsjahr ins Depot.
 
 **Planungshorizont:** „Plan trägt“, das früheste Arbeitsende und die Erfolgswahrscheinlichkeit der
-Monte-Carlo-Simulation beziehen sich auf das Zieljahr aus Excel (Eingaben „Planungshorizont“, z. B. Alter 95),
-nicht mehr auf das Modell-Endjahr. Fehlt die Angabe in der Datei, gilt wie bisher das Modell-Endjahr.
+Monte-Carlo-Simulation beziehen sich auf das Zieljahr (Eingabe „Geld soll reichen bis“), nicht auf das
+Modell-Endjahr.
 
-**Inflationsregler:** Vertragswerte, die Excel schon in heutige Kaufkraft umgerechnet hat, rechnet die App
-bei abweichender Inflation auf die neue Inflation um.
+**Inflationsregler:** Vertragswerte, die die Tabelle schon in heutige Kaufkraft umgerechnet hat, rechnet die
+App bei abweichender Inflation auf die neue Inflation um.
 
-Die Werte liest die App über die **benannten Zellen** der Excel-Datei (z. B. `RealReturn`, `InitialCapital`).
-Zeilen umzusortieren oder neue Einträge im Updates-Log sind also kein Problem.
+Die Werte liest die App über die **benannten Zellen** der Datei (z. B. `InitialCapital`, `WorkStopYear`,
+`ImmobilienVerkaufJahr`). Zeilen umzusortieren oder neue Einträge im Updates-Log sind also kein Problem.
+Vertragswerte, Auszahlungsformen und Steuerwerte ändert ihr in der Tabelle und importiert sie neu.
 
-Beim Import vergleicht die App ihr eigenes Ergebnis mit dem in Excel gespeicherten Endkapital jedes Jahres
-(Reiter *Daten → „Rechnung stimmt mit Excel überein“*). Mit der aktuellen Datei liegt die Abweichung
-unter 0,01 €.
-
-> Hinweis: Die Excel-Nebenblätter „Sim … 67 kein Abschlag“ tauschen nur Rentenhöhe und Startjahr aus.
-> Die App berechnet bei einem Szenarienwechsel zusätzlich Netto-Faktor, PKV-Zuschuss und
-> Direktversicherungs-Steuer neu und ist dort deshalb etwas genauer als Excel.
+Beim Import rechnet die App den Stand der Tabelle nach und vergleicht ihr Ergebnis mit dem dort gespeicherten
+Depot jedes Jahres (Reiter *Daten → „Rechnung stimmt mit der Tabelle überein“*). Mit der aktuellen Datei liegt
+die Abweichung unter 0,01 €. Die Tests des Rechenkerns prüfen dieselbe Rechnung mit erfundenen Zahlen gegen
+eine unabhängige Nachrechnung (`ParityTests.swift`, erzeugt aus `Tools/nachrechnung`).
 
 ## Datenschutz & Sicherheit
 
@@ -163,17 +177,24 @@ App/                         SwiftUI-App (Views, App-Sperre, verschlüsselte Abl
 Packages/RetirementCore/     Rechenkern + Excel-Leser (Swift Package, plattformunabhängig getestet)
   Sources/.../XLSX/          Minimaler .xlsx-Leser (ZIP + XML, rein lokal)
   Sources/.../Model/         Import: benannte Zellen, Eingaben, Updates-Log
-  Sources/.../Engine/        Simulation, Steuer, RetirementFinder, Stresstest, Monte Carlo
+  Sources/.../Engine/        Simulation, Steuer nach Tarif, frühestes Arbeitsende, Stresstest, Monte Carlo
   Tests/                     Unit-Tests mit erfundenen Daten
+Tools/auto-deploy/           Wöchentliches Erneuern der App auf den iPhones
+Tools/nachrechnung/          Unabhängige Nachrechnung in Python: Sollwerte der Tests, Abgleich mit der Tabelle
 project.yml                  XcodeGen-Projektbeschreibung
 .github/workflows/ci.yml     Automatischer Build + Tests (ohne echte Daten)
 ```
 
 Tests lokal ausführen: `cd Packages/RetirementCore && swift test`
 
+Ob der Rechenweg noch zur Tabelle passt, zeigt `python3 Tools/nachrechnung/tabelle_pruefen.py <exportierte Datei>` –
+Näheres in [Tools/nachrechnung/README.md](Tools/nachrechnung/README.md).
+
 ## Erwartete Struktur der Excel-Datei
 
-Die App erwartet das bestehende Modell. Personen und Parameter erkennt sie automatisch an den
-benannten Zellen (z. B. `…AZKPoints_63`, `…Statutory_63`, `PensionStart…_63`). Fehlt beim Import ein
-benötigter Name, zeigt die App genau an, welcher es ist. Optional genutzte Blätter: **Eingaben**
-(Anzeige der Annahmen), **Updates-Log** (Verlauf) und **Simulation (real)** (Abgleich).
+Die App erwartet die Tabelle im Stand ab dem 14.11.2026 (ein Modell: Blätter *Eingaben*, *Updates-Log*,
+*Berechnung*, *Simulation*). Personen und Parameter erkennt sie automatisch an den benannten Zellen
+(z. B. `…AZKPoints_63`, `…Statutory_63`, `PensionStart…_63`). Fehlt beim Import ein benötigter Name, zeigt die
+App genau an, welcher es ist – eine ältere Datei mit pauschalen Netto-Faktoren lässt sich nicht mehr
+importieren. Optional genutzte Blätter: **Eingaben** (Anzeige der Annahmen), **Updates-Log** (Verlauf) und
+**Simulation** (Abgleich über die Spalte „Depot Jahresende (heutige €)“).

@@ -26,15 +26,15 @@ struct DataView: View {
                         }
                     }
 
-                    if let result = store.baseResult, let inputs = store.inputs {
-                        Section("Renten-Bausteine (Excel-Szenario, heutige €/Monat)") {
+                    if let result = store.result, let inputs = store.inputs {
+                        Section("Renten-Bausteine (aktuelle Eingaben, brutto, heutige €/Monat)") {
                             ForEach(result.derived.components(inputs: inputs)) { component in
                                 PensionComponentRow(component: component)
                             }
                             LabeledContent("Entgeltpunkte \(plan.personA)", value: Fmt.number(result.derived.pointsA, digits: 2))
                             LabeledContent("Entgeltpunkte \(plan.personB)", value: Fmt.number(result.derived.pointsB, digits: 2))
-                            LabeledContent("Zeitwertkonto bei Arbeitsende", value: Fmt.euro(result.derived.azkGrossTotal))
-                            LabeledContent("Direktversicherung netto", value: Fmt.euro(result.derived.lumpNet))
+                            LabeledContent("Zeitwertkonto bei Arbeitsende (brutto)", value: Fmt.euro(result.derived.azkGrossTotal))
+                            LabeledContent("Direktversicherung (Kapital, brutto)", value: Fmt.euro(inputs.lumpGross))
                         }
                     }
 
@@ -46,7 +46,7 @@ struct DataView: View {
                             InputsView(items: plan.inputs)
                         }
                     } footer: {
-                        Text("Nur zur Ansicht. Änderungen bitte weiterhin in Excel vornehmen und die Datei neu importieren.")
+                        Text("Nur zur Ansicht – so steht es in der Tabelle. Die wichtigsten Stellgrößen ändert ihr direkt im Reiter „Eingaben“; Vertragswerte und alles Übrige in der Tabelle, danach die Datei neu importieren.")
                     }
                 }
 
@@ -70,7 +70,7 @@ struct DataView: View {
             .confirmationDialog("Alle Daten löschen?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Löschen", role: .destructive) { store.deleteAllData() }
             } message: {
-                Text("Die importierte Excel-Kopie und gespeicherte Szenarien werden entfernt. Die Originaldatei bleibt unberührt.")
+                Text("Die importierte Excel-Kopie und eure Eingaben in der App werden entfernt. Die Originaldatei bleibt unberührt.")
             }
         }
         .workbookImporter(isPresented: $showImporter)
@@ -85,16 +85,16 @@ private struct ValidationRow: View {
             Image(systemName: report.matches ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(report.matches ? Color.green : Color.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text(report.matches ? "Rechnung stimmt mit Excel überein" : "Abweichung zu Excel")
+                Text(report.matches ? "Rechnung stimmt mit der Tabelle überein" : "Abweichung zur Tabelle")
                     .font(.subheadline.weight(.semibold))
                 if report.comparedYears == 0 {
-                    Text("Blatt „Simulation (real)“ nicht gefunden – kein Abgleich möglich.")
+                    Text("Blatt „Simulation“ nicht gefunden – kein Abgleich möglich.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text(verbatim: "\(report.comparedYears) Jahre verglichen, größte Abweichung \(Fmt.euro(report.maxAbsoluteDeviation))\(report.worstYear.map { " (\(Fmt.year($0)))" } ?? "")")
+                    Text(verbatim: "Stand der Tabelle nachgerechnet: \(report.comparedYears) Jahre verglichen, größte Abweichung \(Fmt.euro(report.maxAbsoluteDeviation))\(report.worstYear.map { " (\(Fmt.year($0)))" } ?? "")")
                         .font(.caption).foregroundStyle(.secondary)
                     if !report.matches {
-                        Text("Bitte die Datei in Excel öffnen, neu berechnen lassen und speichern. Bleibt die Abweichung, hat sich die Struktur des Modells geändert.")
+                        Text("Bitte die Tabelle neu als Excel-Datei exportieren und noch einmal importieren. Bleibt die Abweichung, hat sich der Rechenweg in der Tabelle geändert.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

@@ -26,18 +26,7 @@ struct AnalysisView: View {
                                      icon: "dice.fill")
                     }
                 } footer: {
-                    Text("Alle Analysen gehen vom Szenario im Reiter „Was wäre wenn“ aus.")
-                }
-
-                Section("Gespeicherte Szenarien") {
-                    if store.savedScenarios.isEmpty {
-                        Text("Noch keine – im Reiter „Was wäre wenn“ oben rechts speichern.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(store.savedScenarios) { saved in
-                        SavedScenarioRow(saved: saved)
-                    }
-                    .onDelete { offsets in store.savedScenarios.remove(atOffsets: offsets) }
+                    Text("Alle Analysen rechnen mit den aktuellen Eingaben (Reiter „Eingaben“) und demselben Rechenweg wie die Übersicht.")
                 }
             }
             .navigationTitle("Analysen")
@@ -62,37 +51,6 @@ private struct AnalysisLink: View {
     }
 }
 
-private struct SavedScenarioRow: View {
-    @Environment(PlanStore.self) private var store
-    let saved: SavedScenario
-
-    var body: some View {
-        let result = store.run(saved.scenario)
-        Button {
-            store.scenario = saved.scenario
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(saved.name).font(.headline)
-                    Spacer()
-                    if let result {
-                        Image(systemName: result.isFeasible ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                            .foregroundStyle(result.isFeasible ? Color.green : Color.red)
-                    }
-                }
-                Text(verbatim: "Arbeitsende \(Fmt.year(saved.scenario.workStopYear)) · Rendite \(Fmt.percent(saved.scenario.nominalReturn)) · Bedarf \(Fmt.euro(saved.scenario.monthlyNeed))/Monat")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if let result {
-                    Text(verbatim: "Depot am Ende: \(Fmt.compact(result.endCapital)) (heutige €) – Tippen zum Laden")
-                        .font(.caption)
-                }
-            }
-        }
-        .foregroundStyle(.primary)
-    }
-}
-
 // MARK: - Frühestes Arbeitsende
 
 struct RetirementFinderView: View {
@@ -110,7 +68,7 @@ struct RetirementFinderView: View {
                     Text("Frühestes machbares Arbeitsende").font(.caption).foregroundStyle(.secondary)
                     Text(verbatim: earliest.map { Fmt.year($0.year) } ?? "keines im Suchbereich")
                         .font(.largeTitle.bold())
-                    Text("„Machbar“ heißt: Das Depot wird bis zum Modellende nie negativ.")
+                    Text("„Machbar“ heißt: Das Depot reicht bis zum Zieljahr. Alle übrigen Eingaben bleiben, wie sie sind.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -164,13 +122,14 @@ struct PensionChoiceView: View {
                 .euroAxis()
                 .frame(height: 220)
             } footer: {
-                Text("Depot am Modellende in heutigen €. Die App berechnet je Kombination Rentenhöhe, Steuern, PKV-Zuschuss und Zeitwertkonto-Punkte neu.")
+                Text("Depot am Modellende in heutigen €. Die App berechnet je Kombination Rentenhöhe, Steuern nach Tarif, PKV-Zuschuss und Zeitwertkonto-Punkte neu.")
             }
             ForEach(outcomes) { outcome in
                 Section(label(outcome)) {
                     LabeledContent("Depot am Ende", value: Fmt.compact(outcome.endCapital))
                     LabeledContent("Tiefster Stand Brückenphase", value: Fmt.compact(outcome.minimumBridgeCapital))
                     LabeledContent("Netto-Renten (voll) / Monat", value: Fmt.euro(outcome.monthlyNetPensionAtFullRetirement))
+                    LabeledContent("Höchster Monatsbedarf", value: Fmt.euro(outcome.maxMonthlyNeed))
                     LabeledContent("Machbar", value: outcome.feasible ? "Ja" : "Nein")
                 }
             }

@@ -27,7 +27,7 @@ public enum CellValue: Hashable, Codable, Sendable {
     }
 }
 
-/// Verweis auf eine einzelne Zelle, z. B. `Assumptions!$C$6`.
+/// Verweis auf eine einzelne Zelle, z. B. `Berechnung!$C$6`.
 public struct CellReference: Hashable, Codable, Sendable {
     public let sheet: String
     public let address: String
@@ -37,7 +37,7 @@ public struct CellReference: Hashable, Codable, Sendable {
         self.address = address
     }
 
-    /// Parst Formeltexte wie `'Updates-Log'!$B$5` oder `Assumptions!$C$6`. Bereiche werden ignoriert.
+    /// Parst Formeltexte wie `'Updates-Log'!$B$5` oder `Berechnung!$C$6`. Bereiche werden ignoriert.
     public init?(formula: String) {
         let trimmed = formula.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let bang = trimmed.lastIndex(of: "!") else { return nil }
@@ -52,7 +52,7 @@ public struct CellReference: Hashable, Codable, Sendable {
     }
 }
 
-/// Verweis auf einen Zellbereich, z. B. `Assumptions!$H$5:$H$64` (benannte Bereiche).
+/// Verweis auf einen Zellbereich, z. B. `Berechnung!$A$215:$A$274` (benannte Bereiche).
 public struct CellRangeReference: Hashable, Sendable {
     public let sheet: String
     public let start: CellAddress
@@ -265,63 +265,6 @@ public final class XLSXWorkbook {
             if let value = try value(at: reference) { result[name] = value }
         }
         return result
-    }
-
-    /// Rohdaten eines Bestandteils der Datei, z. B. `xl/charts/chart1.xml`.
-    func part(_ path: String) throws -> Data? {
-        try XLSXWorkbook.read(archive, path: path)
-    }
-
-    /// Pfade der Diagramme, die auf einem Tabellenblatt eingebettet sind (Blatt → Zeichnung → Diagramm).
-    func chartPaths(onSheet name: String) -> [String] {
-        guard let sheetPath = sheetPaths[name] else { return [] }
-        var charts: [String] = []
-        for drawing in relatedParts(of: sheetPath, typeSuffix: "/drawing").map(\.target) {
-            let targets = Dictionary(relatedParts(of: drawing, typeSuffix: "/chart").map { ($0.id, $0.target) },
-                                     uniquingKeysWith: { first, _ in first })
-            // Reihenfolge wie auf dem Blatt: von oben nach unten, dann von links nach rechts
-            var placed: [(row: Int, column: Int, path: String)] = []
-            if let data = try? XLSXWorkbook.read(archive, path: drawing), let root = try? XMLTreeBuilder.parse(data) {
-                let anchors = root.children.filter { $0.name.hasSuffix("Anchor") }
-                for anchor in anchors {
-                    guard let id = anchor.descendants("chart").first?.attribute("id"), let path = targets[id] else { continue }
-                    let from = anchor.child("from")
-                    placed.append((Int(from?.child("row")?.text ?? "") ?? Int.max,
-                                   Int(from?.child("col")?.text ?? "") ?? Int.max, path))
-                }
-            }
-            let ordered = placed.sorted { ($0.row, $0.column) < ($1.row, $1.column) }.map(\.path)
-            charts.append(contentsOf: ordered)
-            charts.append(contentsOf: targets.values.filter { !ordered.contains($0) }.sorted())
-        }
-        return charts
-    }
-
-    /// Ziele der Beziehungen eines Bestandteils (aus `_rels/<datei>.rels`), gefiltert nach Beziehungstyp.
-    private func relatedParts(of path: String, typeSuffix: String) -> [(id: String, target: String)] {
-        let directory = (path as NSString).deletingLastPathComponent
-        let file = (path as NSString).lastPathComponent
-        let relsPath = directory + "/_rels/" + file + ".rels"
-        guard let data = try? XLSXWorkbook.read(archive, path: relsPath),
-              let root = try? XMLTreeBuilder.parse(data) else { return [] }
-        return root.descendants("Relationship").compactMap { rel in
-            guard let type = rel.attribute("Type"), type.hasSuffix(typeSuffix),
-                  let target = rel.attribute("Target") else { return nil }
-            return (rel.attribute("Id") ?? target, XLSXWorkbook.resolve(target: target, relativeTo: directory))
-        }
-    }
-
-    static func resolve(target: String, relativeTo directory: String) -> String {
-        if target.hasPrefix("/") { return String(target.dropFirst()) }
-        var components = directory.split(separator: "/").map(String.init)
-        for component in target.split(separator: "/").map(String.init) {
-            switch component {
-            case "..": if !components.isEmpty { components.removeLast() }
-            case ".": continue
-            default: components.append(component)
-            }
-        }
-        return components.joined(separator: "/")
     }
 
     private func parseCell(_ cell: XMLElementNode) -> CellValue? {

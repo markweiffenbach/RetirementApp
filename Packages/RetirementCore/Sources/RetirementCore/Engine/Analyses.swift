@@ -1,6 +1,6 @@
 import Foundation
 
-/// Ergebnis für ein Kandidaten-Arbeitsende-Jahr (wie Blatt „RetirementFinder“).
+/// Ergebnis für ein Kandidaten-Arbeitsende-Jahr.
 public struct WorkStopCandidate: Identifiable, Hashable, Sendable {
     public var id: Int { year }
     public let year: Int
@@ -11,7 +11,7 @@ public struct WorkStopCandidate: Identifiable, Hashable, Sendable {
 }
 
 public enum RetirementFinder {
-    /// Testet die Arbeitsende-Jahre ab dem Startjahr (Standard: 25 Kandidaten wie in Excel).
+    /// Testet die Arbeitsende-Jahre ab dem Startjahr (Standard: 25 Kandidaten).
     public static func candidates(_ m: ModelInputs, scenario: Scenario, count: Int = 25) -> [WorkStopCandidate] {
         (0..<count).map { offset in
             var s = scenario
@@ -55,6 +55,8 @@ public struct PensionChoiceOutcome: Identifiable, Hashable, Sendable {
     public let minimumBridgeCapital: Double
     public let feasible: Bool
     public let monthlyNetPensionAtFullRetirement: Double
+    /// Höchster Monatsbedarf ab Arbeitsende, bei dem das Depot bis zum Zieljahr reicht.
+    public let maxMonthlyNeed: Double
 }
 
 public enum PensionChoiceComparison {
@@ -64,12 +66,14 @@ public enum PensionChoiceComparison {
             s.personA67 = a67
             s.personB67 = b67
             let result = Simulator.run(m, scenario: s)
+            // Erstes Jahr, in dem alle Renten das ganze Jahr laufen (im Startjahr fließt jede Rente nur anteilig)
             let fullYear = max(result.derived.pensionStartA, result.derived.pensionStartB,
-                               m.riesterA.startYear, m.ruerupA.startYear, m.dv2A.startYear)
+                               m.riesterA.startYear, m.ruerupA.startYear, m.dv2A.startYear) + 1
             let row = result.row(min(fullYear, m.endYear))
             return PensionChoiceOutcome(personA67: a67, personB67: b67, endCapital: result.endCapital,
                                         minimumBridgeCapital: result.minimumBridgeCapital, feasible: result.isFeasible,
-                                        monthlyNetPensionAtFullRetirement: ((row?.pensionsA ?? 0) + (row?.pensionsB ?? 0)) / 12)
+                                        monthlyNetPensionAtFullRetirement: ((row?.pensionsA ?? 0) + (row?.pensionsB ?? 0)) / 12,
+                                        maxMonthlyNeed: SustainableSpending.maxMonthlyNeed(m, scenario: s))
         }
     }
 }
@@ -139,8 +143,14 @@ public enum MonteCarlo {
         let mu = log(mean) - sigma2 / 2
         let sigma = sqrt(sigma2)
 
+        // Im Startjahr zählt nur der Rest des Jahres: Dort schwankt die Rendite entsprechend weniger (σ·√Anteil).
+        // Der Rechenkern potenziert die Jahresrendite mit dem Anteil, deshalb wird die Zufallszahl vorab skaliert.
+        let firstYearScale = m.startFraction > 0 && m.startFraction < 1 ? 1 / m.startFraction.squareRoot() : 1
+
         for _ in 0..<runs {
-            let returns = (0..<years).map { _ in exp(mu + sigma * generator.nextGaussian()) - 1 }
+            let returns = (0..<years).map { index in
+                exp(mu + sigma * generator.nextGaussian() * (index == 0 ? firstYearScale : 1)) - 1
+            }
             var s = scenario
             s.stress = nil
             let result = Simulator.run(m, scenario: s, nominalReturns: returns)
@@ -175,7 +185,7 @@ public enum MonteCarlo {
     }
 }
 
-/// Abgleich der App-Rechnung mit den von Excel gespeicherten Ergebnissen.
+/// Abgleich der App-Rechnung mit den in der Datei gespeicherten Ergebnissen des Blatts „Simulation“.
 public struct ValidationReport: Sendable {
     public let comparedYears: Int
     public let maxAbsoluteDeviation: Double
