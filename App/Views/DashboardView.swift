@@ -204,7 +204,11 @@ struct TimelineList: View {
         if d.azkReleaseAllowed {
             list.append(Event(year: s.workStopYear, title: "Zeitwertkonto: Freistellung für \(inputs.azkYears) Jahre", icon: "clock.arrow.circlepath"))
         } else {
-            list.append(Event(year: s.workStopYear - 1, title: "Zeitwertkonto: Auszahlung auf einmal (\(Fmt.compact(d.azkGrossTotal)) vor Steuern)", icon: "exclamationmark.circle"))
+            // Arbeitsende vor dem Freistellungsalter: Auszahlung auf einmal im letzten Jahr mit Gehalt
+            let payoutYear = s.workStopYear - 1
+            let releaseYear = inputs.personA.birthYear + Int(inputs.azkReleaseMinAge.rounded(.up))
+            let tax = result.row(payoutYear)?.incomeTax ?? 0
+            list.append(Event(year: payoutYear, title: "Zeitwertkonto: Auszahlung auf einmal (\(Fmt.compact(d.azkGrossTotal)) vor Steuern, \(Fmt.compact(tax)) Einkommensteuer in dem Jahr) – Freistellung erst ab Arbeitsende \(Fmt.year(releaseYear))", icon: "exclamationmark.circle"))
         }
         return list.filter { $0.year >= inputs.startYear && $0.year <= inputs.endYear }.sorted { $0.year < $1.year }
     }

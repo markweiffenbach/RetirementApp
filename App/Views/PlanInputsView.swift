@@ -118,7 +118,7 @@ struct PlanInputsView: View {
             .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             .listRowBackground(Color.clear)
 
-            Section("Arbeitsende & Rente") {
+            Section {
                 Stepper(value: binding(\.workStopYear, scenario), in: inputs.startYear...(inputs.startYear + 24)) {
                     LabeledContent("Arbeitsende (beide)") {
                         Text(verbatim: "\(Fmt.year(scenario.workStopYear)) · Alter \(scenario.workStopYear - inputs.personA.birthYear)/\(scenario.workStopYear - inputs.personB.birthYear)")
@@ -131,6 +131,12 @@ struct PlanInputsView: View {
                 Picker("Rente \(store.personB)", selection: binding(\.personB67, scenario)) {
                     Text("63 mit Abschlag").tag(false)
                     Text("67 ohne Abschlag").tag(true)
+                }
+            } header: {
+                Text("Arbeitsende & Rente")
+            } footer: {
+                if !result.derived.azkReleaseAllowed {
+                    Text(verbatim: "Das Arbeitsende liegt vor dem Freistellungsalter des Zeitwertkontos (\(Int(inputs.azkReleaseMinAge.rounded())) Jahre, also \(Fmt.year(inputs.personA.birthYear + Int(inputs.azkReleaseMinAge.rounded(.up))))). Das Guthaben wird deshalb im Jahr davor auf einmal ausgezahlt und versteuert.")
                 }
             }
 
