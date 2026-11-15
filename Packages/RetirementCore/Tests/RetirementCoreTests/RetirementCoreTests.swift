@@ -623,7 +623,7 @@ final class XLSXTests: XCTestCase {
         }
         XCTAssertTrue(chart([0, 0.12, nil, 0.46]).showsShares, "Anteile zwischen 0 und 1 → Prozent")
         XCTAssertFalse(chart([0, 1, 1]).showsShares, "nur 0 und 1 sind keine Anteile")
-        XCTAssertFalse(chart([0.5, 7600]).showsShares)
+        XCTAssertFalse(chart([0.5, 5000]).showsShares)
         XCTAssertFalse(chart([-0.2, 0.4]).showsShares)
         XCTAssertFalse(chart([nil]).showsShares)
     }

@@ -24,5 +24,9 @@ build/
 # macOS
 .DS_Store
 
+# Python (Tools/nachrechnung)
+__pycache__/
+*.pyc
+
 # Wird von XcodeGen erzeugt
 App/Info.plist

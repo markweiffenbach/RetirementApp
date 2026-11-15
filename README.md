@@ -71,7 +71,7 @@ Vertragswerte, Auszahlungsformen und Steuerwerte ändert ihr in der Tabelle und 
 Beim Import rechnet die App den Stand der Tabelle nach und vergleicht ihr Ergebnis mit dem dort gespeicherten
 Depot jedes Jahres (Reiter *Daten → „Rechnung stimmt mit der Tabelle überein“*). Mit der aktuellen Datei liegt
 die Abweichung unter 0,01 €. Die Tests des Rechenkerns prüfen dieselbe Rechnung mit erfundenen Zahlen gegen
-eine unabhängige Nachrechnung (`ParityTests.swift`).
+eine unabhängige Nachrechnung (`ParityTests.swift`, erzeugt aus `Tools/nachrechnung`).
 
 ## Datenschutz & Sicherheit
 
@@ -179,11 +179,16 @@ Packages/RetirementCore/     Rechenkern + Excel-Leser (Swift Package, plattformu
   Sources/.../Model/         Import: benannte Zellen, Eingaben, Updates-Log
   Sources/.../Engine/        Simulation, Steuer nach Tarif, frühestes Arbeitsende, Stresstest, Monte Carlo
   Tests/                     Unit-Tests mit erfundenen Daten
+Tools/auto-deploy/           Wöchentliches Erneuern der App auf den iPhones
+Tools/nachrechnung/          Unabhängige Nachrechnung in Python: Sollwerte der Tests, Abgleich mit der Tabelle
 project.yml                  XcodeGen-Projektbeschreibung
 .github/workflows/ci.yml     Automatischer Build + Tests (ohne echte Daten)
 ```
 
 Tests lokal ausführen: `cd Packages/RetirementCore && swift test`
+
+Ob der Rechenweg noch zur Tabelle passt, zeigt `python3 Tools/nachrechnung/tabelle_pruefen.py <exportierte Datei>` –
+Näheres in [Tools/nachrechnung/README.md](Tools/nachrechnung/README.md).
 
 ## Erwartete Struktur der Excel-Datei
 

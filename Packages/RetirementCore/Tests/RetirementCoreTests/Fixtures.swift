@@ -3,7 +3,7 @@ import ZIPFoundation
 @testable import RetirementCore
 
 /// Rein synthetische Testdaten – haben nichts mit echten Finanzdaten zu tun.
-/// Die Werte werden zusammen mit den Sollwerten in `ParityTests.swift` aus einer gemeinsamen Quelle erzeugt.
+/// Erzeugt von `Tools/nachrechnung/tests_erzeugen.py` aus `testdaten.py` – nicht von Hand ändern.
 enum Fixtures {
     static let personA = "Alex"
     static let personB = "Kim"

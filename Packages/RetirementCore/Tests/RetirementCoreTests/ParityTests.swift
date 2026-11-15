@@ -1,8 +1,9 @@
 import XCTest
 @testable import RetirementCore
 
-/// Zahlenvergleich mit der Tabelle: Die Sollwerte stammen aus einer unabhängigen Nachrechnung desselben Rechenwegs,
-/// die mit dem Blatt „Simulation“ der Tabelle Jahr für Jahr übereinstimmt. Eingaben sind rein synthetisch.
+/// Zahlenvergleich mit der Tabelle: Die Sollwerte stammen aus einer unabhängigen Nachrechnung desselben Rechenwegs
+/// (`Tools/nachrechnung/nachrechnung.py`), die mit dem Blatt „Simulation“ der Tabelle Jahr für Jahr übereinstimmt.
+/// Eingaben sind rein synthetisch. Erzeugt von `Tools/nachrechnung/tests_erzeugen.py` – nicht von Hand ändern.
 final class ParityTests: XCTestCase {
     /// Der Plan der Fixture, mit Versicherungs-Mehrbeiträgen.
     func testBasis() throws {
