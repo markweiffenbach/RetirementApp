@@ -1,22 +1,17 @@
 import RetirementCore
 import SwiftUI
 
+/// Jahr für Jahr mit den aktuellen Eingaben.
 struct YearsView: View {
     @Environment(PlanStore.self) private var store
-    @State private var useScenario = false
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Picker("Grundlage", selection: $useScenario) {
-                        Text("Excel-Basis").tag(false)
-                        Text("Was-wäre-wenn").tag(true)
-                    }
-                    .pickerStyle(.segmented)
                     ValueModePicker()
                 }
-                if let result = useScenario ? store.result : store.baseResult {
+                if let result = store.result {
                     ForEach(result.rows) { row in
                         NavigationLink {
                             YearDetailView(row: row)
@@ -54,7 +49,7 @@ private struct YearRowView: View {
                         .font(.caption)
                         .foregroundStyle(.orange)
                 } else {
-                    Text(verbatim: "Sparen \(Fmt.compact(store.flow(row.etfContribution + row.extraContribution, in: row)))")
+                    Text(verbatim: "Einzahlung \(Fmt.compact(store.flow(row.deposit, in: row)))")
                         .font(.caption)
                         .foregroundStyle(.green)
                 }
@@ -69,33 +64,41 @@ struct YearDetailView: View {
 
     var body: some View {
         List {
-            Section("Einnahmen (netto)") {
-                line("Gehälter", row.salary)
+            Section {
+                line("Gehälter (netto)", row.salary)
                 line("Zeitwertkonto", row.azk)
                 line("Renten \(store.personA)", row.pensionsA)
                 line("Renten \(store.personB)", row.pensionsB)
                 line("Einmalzahlungen", row.oneOffPayments)
-                line("Summe", row.grossIncome, bold: true)
+                line("Summe", row.totalIncome, bold: true)
+            } header: {
+                Text("Einnahmen nach Steuern")
+            } footer: {
+                if row.incomeTax > 0 || row.socialContributions > 0 {
+                    Text(verbatim: "Vor Steuern: Zeitwertkonto \(Fmt.euro(shown(row.azkGross))), Renten \(Fmt.euro(shown(row.pensionsAGross + row.pensionsBGross))), Einmalzahlungen \(Fmt.euro(shown(row.oneOffPaymentsGross))). Darauf nach Tarif \(Fmt.euro(shown(row.incomeTax))) Einkommensteuer und Soli\(row.socialContributions > 0 ? " sowie \(Fmt.euro(shown(row.socialContributions))) Sozialabgaben" : "").")
+                }
             }
             Section {
-                line("Bedarf inkl. PKV", row.need)
+                line("Bedarf inkl. PKV und Miete", row.need)
+                if row.healthInsurance > 0 {
+                    line("davon Krankenversicherung", row.healthInsurance)
+                }
                 if row.extraPremiums > 0 {
                     line("Versicherungs-Mehrbeitrag (SIGNAL-Dynamik)", row.extraPremiums)
                 }
                 line("Summe", row.spending, bold: true)
-                line("ETF-Sparrate", row.etfContribution)
             } header: {
                 Text("Ausgaben")
             } footer: {
-                if row.extraPremiums > 0 {
-                    Text("Der Mehrbeitrag ist eine Ausgabe für die Versicherung und keine Einmalzahlung. In Excel steht er als Abzug in der Spalte der Einmalzahlungen.")
+                if row.yearFraction < 1 {
+                    Text(verbatim: "Startjahr: Die Rechnung beginnt am Datum des Depotstands. Vom laufenden Jahr zählen nur noch \(Fmt.percent(row.yearFraction, digits: 0)) der Einnahmen, Ausgaben und der Rendite.")
                 }
             }
             Section("Depot") {
-                line("Kapital Jahresbeginn", row.beginCapital)
-                line("Zusätzlich angelegt", row.extraContribution)
-                line("Netto-Entnahme", row.withdrawal)
-                line("Brutto-Verkauf inkl. Steuer", row.grossWithdrawal)
+                line("Depot Jahresbeginn", row.beginCapital)
+                line("Einzahlung ins Depot", row.deposit)
+                line("Entnahme (netto)", row.withdrawal)
+                line("Verkauf inkl. Abgeltungsteuer", row.grossWithdrawal)
                 line("Abgeltungsteuer + Soli", row.taxPaid)
                 if row.shortfall > 0 {
                     line("Deckungslücke (Depot leer)", row.shortfall, bold: true)
@@ -103,7 +106,7 @@ struct YearDetailView: View {
                 }
                 LabeledContent("Gewinnanteil im Depot", value: Fmt.percent(row.gainRatio))
                 LabeledContent("Rendite nominal", value: Fmt.percent(row.nominalReturn))
-                line("Kapital Jahresende", row.endCapital, bold: true, nominalFactor: row.nominalCapitalFactor)
+                line("Depot Jahresende", row.endCapital, bold: true, nominalFactor: row.nominalCapitalFactor)
             }
             Section {
                 Text("Beträge: \(store.valueSuffix). Umschalten im Reiter „Jahre“ oder „Übersicht“.")
@@ -112,6 +115,11 @@ struct YearDetailView: View {
             }
         }
         .navigationTitle(Fmt.year(row.year))
+    }
+
+    /// Betrag in der gewählten Darstellung (heutige € oder nominal mit Inflation bis Jahresbeginn).
+    private func shown(_ value: Double) -> Double {
+        store.showNominal ? value * row.nominalFlowFactor : value
     }
 
     /// Jahresflüsse und Kapital zu Jahresbeginn: Inflation bis Jahresbeginn; Kapital zu Jahresende: bis Jahresende.

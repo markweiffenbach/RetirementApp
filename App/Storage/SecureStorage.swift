@@ -1,6 +1,6 @@
 import Foundation
 
-/// Speichert die importierte Excel-Datei und gespeicherte Szenarien ausschließlich lokal im App-Container.
+/// Speichert die importierte Excel-Datei und die aktuellen Eingaben ausschließlich lokal im App-Container.
 ///
 /// - Dateien werden mit `NSFileProtectionComplete` geschrieben: iOS verschlüsselt sie mit einem Schlüssel,
 ///   der nur bei entsperrtem Gerät verfügbar ist.
@@ -8,7 +8,8 @@ import Foundation
 /// - Die App enthält keinerlei Netzwerk-Code.
 enum SecureStorage {
     static let workbookFile = "plan.xlsx"
-    static let scenariosFile = "scenarios.json"
+    /// Die aktuellen Eingaben der App (Startwerte aus der Excel-Datei, vom Nutzer verstellt).
+    static let inputsFile = "inputs.json"
 
     static var directory: URL {
         get throws {
@@ -39,6 +40,12 @@ enum SecureStorage {
         let url = try directory.appendingPathComponent(name)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         return try Data(contentsOf: url)
+    }
+
+    /// Entfernt Dateien früherer App-Versionen (gespeicherte Szenarien gibt es nicht mehr).
+    static func removeLegacyFiles() {
+        guard let folder = try? directory else { return }
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("scenarios.json"))
     }
 
     /// Löscht alle gespeicherten Daten unwiderruflich.

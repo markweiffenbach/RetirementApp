@@ -1,6 +1,6 @@
 import Foundation
 
-/// Baut Diagramme aus einer App-Simulation – im selben Aufbau und mit denselben Farben wie das Excel-Dashboard.
+/// Baut die Diagramme der App aus der laufenden Rechnung – im selben Aufbau und mit denselben Farben wie das Dashboard der Tabelle.
 public enum ChartFactory {
     /// Farben der Diagramme (helle Variante; die App wählt im Dunkelmodus die passende dunkle Stufe).
     /// Die Reihenfolge im Stapel ist so gewählt, dass benachbarte Farben auch bei Farbsehschwäche
@@ -38,8 +38,10 @@ public enum ChartFactory {
             parts[2].append(take(row.pensionsA))
             parts[3].append(take(row.pensionsB))
             parts[4].append(take(row.oneOffPayments))
-            parts[5].append(take(row.depotFunding))
-            parts[6].append(max(0, open))
+            // Den Rest trägt das Depot – außer es ist leer: Dann bleibt die Lücke (aufs ganze Jahr gerechnet) offen
+            let uncovered = row.shortfall > 0 ? min(open, row.shortfall / max(row.yearFraction, 0.01)) : 0
+            parts[5].append(max(0, open - uncovered))
+            parts[6].append(uncovered)
         }
         func bar(_ id: String, _ name: String, _ color: String, _ index: Int) -> ChartSeries {
             ChartSeries(id: id, name: name, kind: .bar, colorHex: color, values: parts[index])
@@ -60,7 +62,7 @@ public enum ChartFactory {
         let hasPremiums = rows.contains { $0.extraPremiums > 0 }
         let note = "Jede Säule = Ausgaben eines Jahres (Bedarf, Miete, PKV"
             + (hasPremiums ? ", Versicherungs-Mehrbeiträge" : "")
-            + "). Die Farben zeigen, woraus sie bezahlt werden. Was darüber hinaus hereinkommt, fließt ins Depot."
+            + "). Die Farben zeigen, woraus sie nach Steuern bezahlt werden. Was darüber hinaus hereinkommt, fließt ins Depot."
         return ChartModel(id: "app-coverage-\(result.scenario.hashValue)", title: title, xAxisTitle: "",
                           yAxisTitle: "", stackedBars: true, categories: rows.map { String($0.year) },
                           series: series, note: note)
@@ -75,13 +77,14 @@ public enum ChartFactory {
                             ChartSeries(id: "real", name: "Depot (heutige Kaufkraft)", colorHex: Palette.depot,
                                         lineWidth: 2.5, values: rows.map(\.endCapital))
                           ], markers: milestones(result),
-                          note: "Punkte = Meilensteine. Einmalzahlungen und Erbe lassen das Depot sprunghaft steigen.")
+                          note: "Punkte = Meilensteine. Einmalzahlungen, Erbe und Immobilienverkauf lassen das Depot sprunghaft steigen.")
     }
 
-    /// Meilensteine eines Szenarios: Arbeitsende, Erbe und das Jahr, bis zu dem das Geld reichen soll.
+    /// Meilensteine des Plans: Arbeitsende, Immobilienverkauf, Erbe und das Jahr, bis zu dem das Geld reichen soll.
     public static func milestones(_ result: SimulationResult) -> [ChartMarker] {
         let scenario = result.scenario
         var entries: [(year: Int, label: String)] = [(scenario.workStopYear, "Arbeitsende")]
+        if scenario.sellProperty { entries.append((scenario.propertySaleYear, "Immobilienverkauf")) }
         if scenario.inheritanceAmount > 0 { entries.append((scenario.inheritanceYear, "Erbe")) }
         if let age = result.row(result.horizonYear)?.ageA {
             entries.append((result.horizonYear, "Ziel: Alter \(age)"))
@@ -93,7 +96,7 @@ public enum ChartFactory {
         }
     }
 
-    /// Vergleich mehrerer Depotverläufe (real), z. B. Szenario gegen Excel-Basis oder Crash gegen kein Crash.
+    /// Vergleich mehrerer Depotverläufe (real), z. B. mit und ohne Crash.
     public static func comparison(title: String, _ entries: [(name: String, color: String, dash: ChartSeries.Dash,
                                                                result: SimulationResult)],
                                   markers: [ChartMarker] = []) -> ChartModel {
