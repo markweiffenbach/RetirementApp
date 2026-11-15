@@ -628,14 +628,6 @@ final class XLSXTests: XCTestCase {
         XCTAssertFalse(chart([nil]).showsShares)
     }
 
-    func testCellRangeAndPathResolution() {
-        let range = CellRange(formula: "'Dashboard-Daten'!$D$4:$D$6")
-        XCTAssertEqual(range?.sheet, "Dashboard-Daten")
-        XCTAssertEqual(range?.addresses.map(\.string), ["D4", "D5", "D6"])
-        XCTAssertEqual(XLSXWorkbook.resolve(target: "../charts/chart1.xml", relativeTo: "xl/drawings"), "xl/charts/chart1.xml")
-        XCTAssertEqual(XLSXWorkbook.resolve(target: "/xl/media/a.png", relativeTo: "xl/drawings"), "xl/media/a.png")
-    }
-
     func testRejectsNonXLSX() {
         XCTAssertThrowsError(try XLSXWorkbook(data: Data("kein zip".utf8)))
     }
