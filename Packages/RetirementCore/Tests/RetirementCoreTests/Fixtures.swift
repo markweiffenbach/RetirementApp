@@ -68,14 +68,22 @@ enum Fixtures {
     }
 
     static func plan(overrides: [String: CellValue] = [:], excelCapital: [Int: Double] = [:],
-                     extraFlows: [Int: Double] = [:]) -> PlanData {
+                     extraFlows: [Int: Double] = [:], updatesLog: [UpdateLogEntry] = []) -> PlanData {
         PlanData(personA: personA, personB: personB, parameters: parameters(overrides: overrides), inputs: [],
-                 updatesLog: [], excelRealCapital: excelCapital, extraFlows: extraFlows,
+                 updatesLog: updatesLog, excelRealCapital: excelCapital, extraFlows: extraFlows,
                  importedAt: Date(timeIntervalSince1970: 0))
     }
 
-    static func inputs(overrides: [String: CellValue] = [:], extraFlows: [Int: Double] = [:]) throws -> ModelInputs {
-        try ModelInputs(plan: plan(overrides: overrides, extraFlows: extraFlows))
+    static func inputs(overrides: [String: CellValue] = [:], extraFlows: [Int: Double] = [:],
+                       updatesLog: [UpdateLogEntry] = []) throws -> ModelInputs {
+        try ModelInputs(plan: plan(overrides: overrides, extraFlows: extraFlows, updatesLog: updatesLog))
+    }
+
+    /// Updates-Log-Eintrag mit Datum (UTC), z. B. ein neuer PKV-Beitrag.
+    static func update(_ parameter: String, year: Int, month: Int, day: Int, value: Double, row: Int = 5) -> UpdateLogEntry {
+        let date = DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: TimeZone(identifier: "UTC"),
+                                  year: year, month: month, day: day).date!
+        return UpdateLogEntry(row: row, date: date, parameter: parameter, value: value, source: "", note: "", isActive: false)
     }
 
     // MARK: - Synthetische .xlsx-Datei

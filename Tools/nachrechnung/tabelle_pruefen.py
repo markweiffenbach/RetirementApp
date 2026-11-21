@@ -45,7 +45,7 @@ TOLERANZ = 0.005  # Euro
 def main(path):
     named, ranges = app.read_named(path)
     person_a, person_b = app.detect_persons(named)
-    m = app.model_inputs(named, ranges, person_a, person_b)
+    m = app.model_inputs(named, ranges, person_a, person_b, app.read_updates(path))
     s = app.base_scenario(m)
     rows, _ = app.run(m, s)
 

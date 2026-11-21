@@ -31,6 +31,24 @@ def read_named(path):
     return named, ranges
 
 
+def read_updates(path):
+    """Einträge des Blatts „Updates-Log“ als (Jahr, Parameter, Wert), nach Datum aufsteigend – wie die App."""
+    import datetime
+    import openpyxl
+
+    ws = openpyxl.load_workbook(path, data_only=True)['Updates-Log']
+    entries = []
+    for row in ws.iter_rows(min_row=5, max_col=3, values_only=True):
+        date, parameter, value = row
+        if isinstance(date, (int, float)) and not isinstance(date, bool):
+            date = datetime.datetime(1899, 12, 30) + datetime.timedelta(days=date)
+        if isinstance(date, datetime.datetime) and isinstance(parameter, str) and parameter \
+                and isinstance(value, (int, float)) and not isinstance(value, bool):
+            entries.append((date, parameter, float(value)))
+    entries.sort(key=lambda e: e[0])
+    return [(d.year, p, v) for d, p, v in entries]
+
+
 def detect_persons(named):
     """Erkennt die beiden Personen wie die App: A hat ein Zeitwertkonto (…AZKPoints_63), B nur …Statutory_63."""
     a = [n[:-len('AZKPoints_63')] for n in named if n.endswith('AZKPoints_63')]
@@ -41,7 +59,8 @@ def detect_persons(named):
     return a[0], b[0]
 
 
-def model_inputs(named, ranges, A=None, B=None):
+def model_inputs(named, ranges, A=None, B=None, updates=None):
+    """``updates``: Einträge des Updates-Logs als (Jahr, Parameter, Wert), nach Datum aufsteigend."""
     if A is None or B is None:
         A, B = detect_persons(named)
     key = lambda t: t.replace('{A}', A).replace('{B}', B)
@@ -67,7 +86,10 @@ def model_inputs(named, ranges, A=None, B=None):
                     pointsPerYear=n(f'{p}PointsPerYear'), pensionValue=n(f'{p}RentenwertAktuell'),
                     pensionStart63=i(f'PensionStart{p}_63'), pensionStart67=i(f'PensionStart{p}_67'),
                     choose67=text(f'{p}PensionChoice').startswith('67'), pensionStartMonth=i(f'{p}RentenbeginnMonat'),
-                    pkvMonthly=n(f'PKV{p}Monthly'), pkvRelief=n(f'PKVEntlastung{p}'), pkvReliefStart=i(f'PKVEntlastung{p}Start'),
+                    # Ausgangswert aus „Eingaben“; ältere Dateien haben nur PKV…Monthly
+                    pkvMonthly=o(f'PKV{p}Startwert', n(f'PKV{p}Monthly')),
+                    pkvUpdates=[(y, v) for y, par, v in (updates or []) if par == key(f'PKV{p}Monthly')],
+                    pkvRelief=n(f'PKVEntlastung{p}'), pkvReliefStart=i(f'PKVEntlastung{p}Start'),
                     pkvReliefIndexation=n(f'IdxPKVEntlastung{p}'))
 
     m = {'A': person('{A}'), 'B': person('{B}')}
@@ -286,8 +308,13 @@ def run(m, s, nominal_returns=None):
         lumps = bavCapital + policy + partial + privateCapital + inheritance + proceeds
 
         def pkv(p):
+            # jüngster Updates-Log-Eintrag aus diesem oder einem früheren Jahr, sonst der Wert aus „Eingaben“;
+            # in heutige Kaufkraft umgerechnet und ab dem Stand-Jahr real fortgeschrieben
+            gueltig = [u for u in p['pkvUpdates'] if u[0] <= year]
+            base_year, monthly = gueltig[-1] if gueltig else (m['pkvBaseYear'], p['pkvMonthly'])
+            current = monthly * (1 + infl) ** (S - base_year) * (1 + m['pkvRealGrowth']) ** (year - base_year)
             relief = p['pkvRelief'] * real_factor(p['pkvReliefIndexation'], S, year) if year >= p['pkvReliefStart'] else 0.0
-            return max(0.0, p['pkvMonthly'] * (1 + m['pkvRealGrowth']) ** (year - m['pkvBaseYear']) - relief) * 12
+            return max(0.0, current - relief) * 12
 
         premA, premB = pkv(a), pkv(b)
         subsidy = min(premA, m['pkvSubsidyRate'] * statA) + min(premB, m['pkvSubsidyRate'] * statB)

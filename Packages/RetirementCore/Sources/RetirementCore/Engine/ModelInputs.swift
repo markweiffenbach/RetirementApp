@@ -152,6 +152,17 @@ public struct PropertySale: Sendable, Equatable {
 /// Entspricht den Blättern „Eingaben“, „Updates-Log“ und den Teilen von „Berechnung“, die nicht von den
 /// Stellgrößen der App (Arbeitsende, Rentenbeginn, Rendite, Inflation …) abhängen.
 public struct ModelInputs: Sendable {
+    /// Neuer PKV-Monatsbeitrag aus dem Updates-Log: gültig ab `year`, in Euro dieses Jahres (nominal).
+    public struct PKVUpdate: Sendable, Equatable {
+        public var year: Int
+        public var monthly: Double
+
+        public init(year: Int, monthly: Double) {
+            self.year = year
+            self.monthly = monthly
+        }
+    }
+
     public struct Person: Sendable {
         public var name: String
         public var birthYear: Int
@@ -164,7 +175,11 @@ public struct ModelInputs: Sendable {
         public var pensionStart67: Int
         public var pensionStartMonth: Int
         public var choose67: Bool
+        /// PKV-Monatsbeitrag aus „Eingaben“ (Stand-Jahr `pkvBaseYear`), gilt bis zum ersten Updates-Log-Eintrag.
         public var pkvMonthly: Double
+        /// Neue PKV-Beiträge aus dem Updates-Log (Parameter `PKV<Name>Monthly`), nach Datum aufsteigend.
+        /// Ein Beitrag gilt ab dem Kalenderjahr seines Datums, in Euro dieses Jahres.
+        public var pkvUpdates: [PKVUpdate] = []
         public var pkvRelief: Double
         public var pkvReliefStart: Int
         public var pkvReliefIndexation: Double
@@ -297,6 +312,15 @@ public struct ModelInputs: Sendable {
         }
         /// Auswahlfeld zur Preisbasis: „Euro zum …“ = Geldbetrag zum Zeitpunkt der Zahlung.
         func nominal(_ template: String) -> Bool { plan.text(template)?.hasPrefix("Euro") ?? false }
+        /// PKV-Beiträge einer Person aus dem Updates-Log, nach Datum aufsteigend.
+        func pkvLog(_ parameter: String) -> [PKVUpdate] {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "UTC")!
+            return plan.updatesLog
+                .filter { $0.parameter == parameter }
+                .sorted { $0.date < $1.date }
+                .map { PKVUpdate(year: calendar.component(.year, from: $0.date), monthly: $0.value) }
+        }
         func person(_ p: String) -> Person {
             Person(name: p == "{A}" ? plan.personA : plan.personB,
                    birthYear: i("\(p)BirthYear"),
@@ -308,7 +332,10 @@ public struct ModelInputs: Sendable {
                    pensionStart67: i("PensionStart\(p)_67"),
                    pensionStartMonth: i("\(p)RentenbeginnMonat"),
                    choose67: choice67("\(p)PensionChoice"),
-                   pkvMonthly: n("PKV\(p)Monthly"),
+                   // Seit 21.11.2026 zeigt „PKV…Monthly“ den neuesten Updates-Log-Eintrag; der Ausgangswert aus
+                   // „Eingaben“ steht in „PKV…Startwert“. Ältere Dateien haben nur „PKV…Monthly“ (= Eingaben-Wert).
+                   pkvMonthly: plan.number("PKV\(p)Startwert") ?? n("PKV\(p)Monthly"),
+                   pkvUpdates: pkvLog(plan.key("PKV\(p)Monthly")),
                    pkvRelief: n("PKVEntlastung\(p)"),
                    pkvReliefStart: i("PKVEntlastung\(p)Start"),
                    pkvReliefIndexation: n("IdxPKVEntlastung\(p)"))
