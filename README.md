@@ -48,6 +48,10 @@ Herleitungen aus **„Berechnung“**, die von den Eingaben abhängen:
   Fünftelregelung für einmaliges Kapital der Versorgungskonten und die Auszahlung des Zeitwertkontos auf
   einmal): Steuer auf alle Einkünfte des Jahres minus Steuer auf die Gehälter allein. Abgezogen werden der
   absetzbare Teil der PKV-Beiträge und Pauschbeträge.
+* **PKV-Beiträge:** Ausgangswert aus „Eingaben“ (`PKV<Name>Startwert`, Stand-Jahr `PKVStandJahr`); neue
+  Beiträge kommen aus dem Updates-Log (Parameter `PKV<Name>Monthly`, Datum = gültig ab). Je Jahr gilt der
+  jüngste Eintrag aus diesem oder einem früheren Jahr; er wird in heutige Kaufkraft umgerechnet und ab dort mit
+  der realen PKV-Steigerung fortgeschrieben – Jahre vor dem Update bleiben unverändert.
 * **Ausgaben:** bis zum Arbeitsende Netto-Gehälter minus Sparrate, danach Bedarf plus PKV (abzüglich
   Zuschuss der Rentenversicherung, der der Rente folgt); nach einem Immobilienverkauf zusätzlich Miete
   minus wegfallende Eigentümerkosten; dazu die Mehrbeiträge der SIGNAL-Dynamik.

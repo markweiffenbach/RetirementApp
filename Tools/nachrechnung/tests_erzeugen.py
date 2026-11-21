@@ -56,14 +56,22 @@ enum Fixtures {
     }
 
     static func plan(overrides: [String: CellValue] = [:], excelCapital: [Int: Double] = [:],
-                     extraFlows: [Int: Double] = [:]) -> PlanData {
+                     extraFlows: [Int: Double] = [:], updatesLog: [UpdateLogEntry] = []) -> PlanData {
         PlanData(personA: personA, personB: personB, parameters: parameters(overrides: overrides), inputs: [],
-                 updatesLog: [], excelRealCapital: excelCapital, extraFlows: extraFlows,
+                 updatesLog: updatesLog, excelRealCapital: excelCapital, extraFlows: extraFlows,
                  importedAt: Date(timeIntervalSince1970: 0))
     }
 
-    static func inputs(overrides: [String: CellValue] = [:], extraFlows: [Int: Double] = [:]) throws -> ModelInputs {
-        try ModelInputs(plan: plan(overrides: overrides, extraFlows: extraFlows))
+    static func inputs(overrides: [String: CellValue] = [:], extraFlows: [Int: Double] = [:],
+                       updatesLog: [UpdateLogEntry] = []) throws -> ModelInputs {
+        try ModelInputs(plan: plan(overrides: overrides, extraFlows: extraFlows, updatesLog: updatesLog))
+    }
+
+    /// Updates-Log-Eintrag mit Datum (UTC), z. B. ein neuer PKV-Beitrag.
+    static func update(_ parameter: String, year: Int, month: Int, day: Int, value: Double, row: Int = 5) -> UpdateLogEntry {
+        let date = DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: TimeZone(identifier: "UTC"),
+                                  year: year, month: month, day: day).date!
+        return UpdateLogEntry(row: row, date: date, parameter: parameter, value: value, source: "", note: "", isActive: false)
     }
 
     // MARK: - Synthetische .xlsx-Datei
@@ -175,6 +183,10 @@ CASES = [
      {}, dict(workStopYear=2036, inflation=0.025)),
     ('DepletedDepot', 'Das Depot wird leer; ein spätes Erbe füllt es wieder',
      {}, {}, dict(workStopYear=2030, monthlyNeed=6000.0, inheritanceAmount=100000.0, inheritanceYear=2060)),
+    ('PKVUpdates', 'Neue PKV-Beiträge im Updates-Log (gültig ab dem Jahr ihres Datums, in Euro dieses Jahres), Ausgangswert aus '
+     '„Eingaben“ in PKV…Startwert, Inflation 2,5 %',
+     {'PKVAlexStartwert': 480, 'PKVAlexMonthly': 650}, fx.EXTRA_FLOWS, dict(inflation=0.025),
+     [(2028, 1, 1, 'PKVAlexMonthly', 600.0), (2031, 7, 1, 'PKVAlexMonthly', 650.0), (2030, 1, 1, 'PKVKimMonthly', 520.0)]),
 ]
 KEYMAP = dict(workStopYear='workStopYear', personA67='personA67', personB67='personB67', inflation='inflation', nominalReturn='nominalReturn',
               sellProperty='sellProperty', propertySaleYear='propertySaleYear', propertyPrice='propertyPrice',
@@ -183,8 +195,10 @@ KEYMAP = dict(workStopYear='workStopYear', personA67='personA67', personB67='per
               monthlyNeed='monthlyNeed', etfMonthly='etfMonthly', initialCapital='initialCapital', horizonYear='horizonYear')
 body = []
 summary = []
-for name, desc, over, flows_, ch in CASES:
-    m = app.model_inputs(fx.named(over), fx.ranges(flows_), A='Alex', B='Kim')
+for case in CASES:
+    name, desc, over, flows_, ch = case[:5]
+    upd = sorted(case[5] if len(case) > 5 else [], key=lambda u: (u[0], u[1], u[2]))
+    m = app.model_inputs(fx.named(over), fx.ranges(flows_), A='Alex', B='Kim', updates=[(y, p, v) for y, mo, d, p, v in upd])
     s = app.base_scenario(m); s.update(ch)
     rows, d = app.run(m, s)
     caps = [round(r['endCapital'], 4) for r in rows]
@@ -200,6 +214,9 @@ for name, desc, over, flows_, ch in CASES:
     args = []
     if ov: args.append(f'overrides: [{ov}]')
     if fl: args.append('extraFlows: Fixtures.extraFlows')
+    if upd:
+        args.append('updatesLog: [' + ', '.join(f'Fixtures.update("{p}", year: {y}, month: {mo}, day: {d}, value: {sw(v)})'
+                                                for y, mo, d, p, v in upd) + ']')
     sets = '\n'.join(f'        s.{KEYMAP[k]} = {sw(v)}' for k, v in ch.items())
     tot = lambda key: sum(r[key] for r in rows)
     feas = app.feasible(m, s, rows)

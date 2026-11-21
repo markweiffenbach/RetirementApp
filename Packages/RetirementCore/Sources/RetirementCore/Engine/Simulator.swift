@@ -189,11 +189,18 @@ public enum Simulator {
             let proceeds = year == s.propertySaleYear ? d.propertyProceeds : 0
             let lumps = bavCapital + policy + partialCapital + privateCapital + inheritance + proceeds
 
-            // Krankenversicherung: Beitrag und Zuschuss der Rentenversicherung (folgt der gesetzlichen Rente)
+            // Krankenversicherung: Beitrag und Zuschuss der Rentenversicherung (folgt der gesetzlichen Rente).
+            // Es gilt der jüngste Updates-Log-Eintrag aus diesem oder einem früheren Jahr, sonst der Wert aus
+            // „Eingaben“. Der Beitrag (Euro seines Stand-Jahres) wird in heutige Kaufkraft umgerechnet und ab
+            // dort mit der realen PKV-Steigerung fortgeschrieben – wie Blatt „Simulation“, Spalten „PKV …“.
             func premium(_ p: ModelInputs.Person) -> Double {
+                let (monthly, baseYear) = p.pkvUpdates.last(where: { $0.year <= year }).map { ($0.monthly, $0.year) }
+                    ?? (p.pkvMonthly, m.pkvBaseYear)
+                let current = monthly * pow(1 + inflation, Double(start - baseYear))
+                    * pow(1 + m.pkvRealGrowth, Double(year - baseYear))
                 let relief = year >= p.pkvReliefStart
                     ? p.pkvRelief * realFactor(p.pkvReliefIndexation, since: start, year: year) : 0
-                return max(0, p.pkvMonthly * pow(1 + m.pkvRealGrowth, Double(year - m.pkvBaseYear)) - relief) * 12
+                return max(0, current - relief) * 12
             }
             let premiumA = premium(a)
             let premiumB = premium(b)

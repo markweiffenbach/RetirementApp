@@ -146,4 +146,35 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(result.isFeasible, false)
         XCTAssertEqual(SustainableSpending.maxMonthlyNeed(m, scenario: s), 1769.143, accuracy: 0.01)
     }
+
+    /// Neue PKV-Beiträge im Updates-Log (gültig ab dem Jahr ihres Datums, in Euro dieses Jahres), Ausgangswert aus „Eingaben“ in PKV…Startwert, Inflation 2,5 %.
+    func testPKVUpdates() throws {
+        let m = try Fixtures.inputs(overrides: ["PKVAlexStartwert": .number(480), "PKVAlexMonthly": .number(650)], extraFlows: Fixtures.extraFlows, updatesLog: [Fixtures.update("PKVAlexMonthly", year: 2028, month: 1, day: 1, value: 600.0), Fixtures.update("PKVKimMonthly", year: 2030, month: 1, day: 1, value: 520.0), Fixtures.update("PKVAlexMonthly", year: 2031, month: 7, day: 1, value: 650.0)])
+        var s = m.baseScenario
+        s.inflation = 0.025
+        let result = Simulator.run(m, scenario: s)
+        let expected: [Double] = [
+            205460.6959, 216006.6379, 226792.4932, 237824.2967, 249771.2308, 262009.5535, 274546.3719, 287388.9663,
+            300544.7947, 273095.6978, 244797.5396, 217192.7551, 203160.3188, 191689.4768, 190802.0832, 181047.2194,
+            155075.0151, 138437.4387, 130522.7032, 161874.1303, 153234.7841, 143604.2265, 132960.8058, 121282.5586,
+            108547.1811, 94732.0013, 79813.9508, 63769.5367, 46574.8145, 28205.3604, 8636.244, 0.0, 0.0, 0.0, 0.0,
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+        ]
+        XCTAssertEqual(result.rows.count, expected.count)
+        for (row, capital) in zip(result.rows, expected) {
+            XCTAssertEqual(row.endCapital, capital, accuracy: 0.01, "Depot Ende \(row.year)")
+        }
+        XCTAssertEqual(result.rows.map(\.totalIncome).reduce(0, +), 1622933.082, accuracy: 0.05)
+        XCTAssertEqual(result.rows.map(\.spending).reduce(0, +), 2211485.4, accuracy: 0.05)
+        XCTAssertEqual(result.totalIncomeTax, 1585.703, accuracy: 0.05)
+        XCTAssertEqual(result.rows.map(\.socialContributions).reduce(0, +), 6148.0, accuracy: 0.05)
+        XCTAssertEqual(result.totalTaxPaid, 31379.084, accuracy: 0.05)
+        XCTAssertEqual(result.totalShortfall, 298472.131, accuracy: 0.05)
+        XCTAssertEqual(result.rows.map(\.azk).reduce(0, +), 51852.0, accuracy: 0.05)
+        XCTAssertEqual(result.rows.map(\.pensionsA).reduce(0, +), 521356.769, accuracy: 0.05)
+        XCTAssertEqual(result.rows.map(\.pensionsB).reduce(0, +), 446997.194, accuracy: 0.05)
+        XCTAssertEqual(result.rows.map(\.oneOffPayments).reduce(0, +), 116727.119, accuracy: 0.05)
+        XCTAssertEqual(result.isFeasible, false)
+        XCTAssertEqual(SustainableSpending.maxMonthlyNeed(m, scenario: s), 2639.213, accuracy: 0.01)
+    }
 }
