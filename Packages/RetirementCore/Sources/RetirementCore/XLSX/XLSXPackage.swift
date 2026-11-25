@@ -1,32 +1,6 @@
 import Foundation
 import ZIPFoundation
 
-/// Ein Zellwert, wie er (zuletzt von Excel berechnet) in der Datei gespeichert ist.
-public enum CellValue: Hashable, Codable, Sendable {
-    case number(Double)
-    case string(String)
-    case bool(Bool)
-    case error(String)
-
-    public var number: Double? {
-        switch self {
-        case .number(let value): return value
-        case .bool(let value): return value ? 1 : 0
-        case .string(let text): return Double(text.replacingOccurrences(of: ",", with: "."))
-        case .error: return nil
-        }
-    }
-
-    public var text: String {
-        switch self {
-        case .number(let value): return String(value)
-        case .string(let text): return text
-        case .bool(let value): return value ? "WAHR" : "FALSCH"
-        case .error(let code): return code
-        }
-    }
-}
-
 /// Verweis auf eine einzelne Zelle, z. B. `Assumptions!$C$6`.
 public struct CellReference: Hashable, Codable, Sendable {
     public let sheet: String
@@ -95,22 +69,6 @@ public struct CellAddress: Hashable, Sendable {
     public var string: String { columnLetters + String(row) }
 }
 
-/// Eine Tabelle mit ihren gespeicherten Zellwerten.
-public struct XLSXSheet: Sendable {
-    public let name: String
-    public let cells: [String: CellValue]
-
-    public subscript(_ address: String) -> CellValue? { cells[address.uppercased()] }
-
-    public func value(column: Int, row: Int) -> CellValue? {
-        cells[CellAddress(column: column, row: row).string]
-    }
-
-    public var maxRow: Int {
-        cells.keys.compactMap { CellAddress($0)?.row }.max() ?? 0
-    }
-}
-
 public enum XLSXError: Error, LocalizedError {
     case notAnXLSX
     case missingPart(String)
@@ -125,16 +83,15 @@ public enum XLSXError: Error, LocalizedError {
     }
 }
 
-/// Liest .xlsx-Dateien rein lokal (keine Netzwerkzugriffe). Formeln werden nicht ausgewertet –
-/// verwendet werden die von Excel zuletzt gespeicherten Ergebnisse.
-public final class XLSXWorkbook {
+/// Liest die Bestandteile einer .xlsx-Datei rein lokal (keine Netzwerkzugriffe).
+public final class XLSXPackage {
     public let sheetNames: [String]
-    public let definedNames: [String: CellReference]
+    /// Benannte Bereiche: Name → Formeltext (z. B. `Berechnung!$C$6`). Nur arbeitsmappenweite Namen.
+    public let definedNameTexts: [(name: String, text: String)]
+    let sharedStrings: [String]
 
     private let archive: Archive
     private let sheetPaths: [String: String]
-    private let sharedStrings: [String]
-    private var sheetCache: [String: XLSXSheet] = [:]
 
     public convenience init(url: URL) throws {
         try self.init(data: Data(contentsOf: url))
@@ -149,17 +106,17 @@ public final class XLSXWorkbook {
         }
         self.archive = archive
 
-        guard let workbookData = try XLSXWorkbook.read(archive, path: "xl/workbook.xml") else {
+        guard let workbookData = try XLSXPackage.read(archive, path: "xl/workbook.xml") else {
             throw XLSXError.notAnXLSX
         }
         let workbook = try XMLTreeBuilder.parse(workbookData)
 
         var relationships: [String: String] = [:]
-        if let relsData = try XLSXWorkbook.read(archive, path: "xl/_rels/workbook.xml.rels") {
+        if let relsData = try XLSXPackage.read(archive, path: "xl/_rels/workbook.xml.rels") {
             let rels = try XMLTreeBuilder.parse(relsData)
             for rel in rels.descendants("Relationship") {
                 guard let id = rel.attribute("Id"), let target = rel.attribute("Target") else { continue }
-                relationships[id] = XLSXWorkbook.normalize(target: target)
+                relationships[id] = XLSXPackage.normalize(target: target)
             }
         }
 
@@ -177,16 +134,14 @@ public final class XLSXWorkbook {
         self.sheetNames = names
         self.sheetPaths = paths
 
-        var defined: [String: CellReference] = [:]
-        for node in workbook.descendants("definedName") {
+        definedNameTexts = workbook.descendants("definedName").compactMap { node in
             guard let name = node.attribute("name"), node.attribute("localSheetId") == nil,
-                  let reference = CellReference(formula: node.text) else { continue }
-            defined[name] = reference
+                  !name.hasPrefix("_xlnm") else { return nil }
+            return (name, node.text)
         }
-        self.definedNames = defined
 
         var strings: [String] = []
-        if let sharedData = try XLSXWorkbook.read(archive, path: "xl/sharedStrings.xml") {
+        if let sharedData = try XLSXPackage.read(archive, path: "xl/sharedStrings.xml") {
             let shared = try XMLTreeBuilder.parse(sharedData)
             for item in shared.children("si") {
                 strings.append(item.descendants("t", excluding: ["rPh"]).map(\.text).joined())
@@ -195,61 +150,40 @@ public final class XLSXWorkbook {
         self.sharedStrings = strings
     }
 
-    public func sheet(named name: String) throws -> XLSXSheet {
-        if let cached = sheetCache[name] { return cached }
+    /// XML eines Tabellenblatts.
+    func sheetData(named name: String) throws -> Data {
         guard let path = sheetPaths[name] else { throw XLSXError.sheetNotFound(name) }
-        guard let data = try XLSXWorkbook.read(archive, path: path) else { throw XLSXError.missingPart(path) }
-        let root = try XMLTreeBuilder.parse(data)
-        var cells: [String: CellValue] = [:]
-        for cell in root.descendants("c") {
-            guard let address = cell.attribute("r")?.uppercased() else { continue }
-            if let value = parseCell(cell) { cells[address] = value }
-        }
-        let sheet = XLSXSheet(name: name, cells: cells)
-        sheetCache[name] = sheet
-        return sheet
-    }
-
-    public func value(at reference: CellReference) throws -> CellValue? {
-        try sheet(named: reference.sheet)[reference.address]
-    }
-
-    /// Löst alle benannten Zellen auf (Name → zuletzt gespeicherter Wert).
-    public func resolvedDefinedNames() throws -> [String: CellValue] {
-        var result: [String: CellValue] = [:]
-        for (name, reference) in definedNames {
-            guard sheetPaths[reference.sheet] != nil else { continue }
-            if let value = try value(at: reference) { result[name] = value }
-        }
-        return result
+        guard let data = try XLSXPackage.read(archive, path: path) else { throw XLSXError.missingPart(path) }
+        return data
     }
 
     /// Rohdaten eines Bestandteils der Datei, z. B. `xl/charts/chart1.xml`.
     func part(_ path: String) throws -> Data? {
-        try XLSXWorkbook.read(archive, path: path)
+        try XLSXPackage.read(archive, path: path)
     }
 
-    /// Pfade der Diagramme, die auf einem Tabellenblatt eingebettet sind (Blatt → Zeichnung → Diagramm).
-    func chartPaths(onSheet name: String) -> [String] {
+    /// Diagramme, die auf einem Tabellenblatt eingebettet sind (Blatt → Zeichnung → Diagramm), mit der
+    /// Zelle, an der sie verankert sind (0-basiert), von oben nach unten und links nach rechts sortiert.
+    func charts(onSheet name: String) -> [(path: String, row: Int, column: Int)] {
         guard let sheetPath = sheetPaths[name] else { return [] }
-        var charts: [String] = []
+        var charts: [(path: String, row: Int, column: Int)] = []
         for drawing in relatedParts(of: sheetPath, typeSuffix: "/drawing").map(\.target) {
             let targets = Dictionary(relatedParts(of: drawing, typeSuffix: "/chart").map { ($0.id, $0.target) },
                                      uniquingKeysWith: { first, _ in first })
-            // Reihenfolge wie auf dem Blatt: von oben nach unten, dann von links nach rechts
-            var placed: [(row: Int, column: Int, path: String)] = []
-            if let data = try? XLSXWorkbook.read(archive, path: drawing), let root = try? XMLTreeBuilder.parse(data) {
+            var placed: [(path: String, row: Int, column: Int)] = []
+            if let data = try? XLSXPackage.read(archive, path: drawing), let root = try? XMLTreeBuilder.parse(data) {
                 let anchors = root.children.filter { $0.name.hasSuffix("Anchor") }
                 for anchor in anchors {
                     guard let id = anchor.descendants("chart").first?.attribute("id"), let path = targets[id] else { continue }
                     let from = anchor.child("from")
-                    placed.append((Int(from?.child("row")?.text ?? "") ?? Int.max,
-                                   Int(from?.child("col")?.text ?? "") ?? Int.max, path))
+                    placed.append((path, Int(from?.child("row")?.text ?? "") ?? Int.max,
+                                   Int(from?.child("col")?.text ?? "") ?? Int.max))
                 }
             }
-            let ordered = placed.sorted { ($0.row, $0.column) < ($1.row, $1.column) }.map(\.path)
-            charts.append(contentsOf: ordered)
-            charts.append(contentsOf: targets.values.filter { !ordered.contains($0) }.sorted())
+            placed.sort { ($0.row, $0.column) < ($1.row, $1.column) }
+            charts.append(contentsOf: placed)
+            let known = Set(placed.map(\.path))
+            charts.append(contentsOf: targets.values.filter { !known.contains($0) }.sorted().map { ($0, Int.max, Int.max) })
         }
         return charts
     }
@@ -259,12 +193,12 @@ public final class XLSXWorkbook {
         let directory = (path as NSString).deletingLastPathComponent
         let file = (path as NSString).lastPathComponent
         let relsPath = directory + "/_rels/" + file + ".rels"
-        guard let data = try? XLSXWorkbook.read(archive, path: relsPath),
+        guard let data = try? XLSXPackage.read(archive, path: relsPath),
               let root = try? XMLTreeBuilder.parse(data) else { return [] }
         return root.descendants("Relationship").compactMap { rel in
             guard let type = rel.attribute("Type"), type.hasSuffix(typeSuffix),
                   let target = rel.attribute("Target") else { return nil }
-            return (rel.attribute("Id") ?? target, XLSXWorkbook.resolve(target: target, relativeTo: directory))
+            return (rel.attribute("Id") ?? target, XLSXPackage.resolve(target: target, relativeTo: directory))
         }
     }
 
@@ -281,31 +215,6 @@ public final class XLSXWorkbook {
         return components.joined(separator: "/")
     }
 
-    private func parseCell(_ cell: XMLElementNode) -> CellValue? {
-        let type = cell.attribute("t") ?? "n"
-        switch type {
-        case "inlineStr":
-            guard let inline = cell.child("is") else { return nil }
-            return .string(inline.descendants("t", excluding: ["rPh"]).map(\.text).joined())
-        case "s":
-            guard let raw = cell.child("v")?.text, let index = Int(raw.trimmingCharacters(in: .whitespaces)),
-                  sharedStrings.indices.contains(index) else { return nil }
-            return .string(sharedStrings[index])
-        case "str":
-            guard let raw = cell.child("v")?.text else { return nil }
-            return .string(raw)
-        case "b":
-            guard let raw = cell.child("v")?.text else { return nil }
-            return .bool(raw.trimmingCharacters(in: .whitespaces) == "1")
-        case "e":
-            return .error(cell.child("v")?.text ?? "#FEHLER")
-        default:
-            guard let raw = cell.child("v")?.text.trimmingCharacters(in: .whitespacesAndNewlines),
-                  let number = Double(raw) else { return nil }
-            return .number(number)
-        }
-    }
-
     private static func normalize(target: String) -> String {
         if target.hasPrefix("/") { return String(target.dropFirst()) }
         if target.hasPrefix("xl/") { return target }
@@ -318,12 +227,5 @@ public final class XLSXWorkbook {
         var data = Data()
         _ = try archive.extract(entry, skipCRC32: false) { chunk in data.append(chunk) }
         return data
-    }
-
-    /// Excel-Seriennummer (1900-System) → Datum.
-    public static func date(fromSerial serial: Double) -> Date {
-        let base = DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: TimeZone(identifier: "UTC"),
-                                  year: 1899, month: 12, day: 30).date!
-        return base.addingTimeInterval(serial * 86_400)
     }
 }

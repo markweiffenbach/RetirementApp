@@ -23,7 +23,7 @@ struct ImportView: View {
                         .font(.title.bold())
                         .frame(maxWidth: .infinity)
 
-                    Text("Wählt eure Excel-Datei (z. B. „Rentenplanung.xlsx“) aus der Dateien-App – etwa aus Google Drive oder iCloud Drive. Die App liest die von Excel gespeicherten Werte und rechnet alle Simulationen selbst auf dem iPhone.")
+                    Text("Wählt eure Rentenplanung als Excel-Datei (.xlsx) aus der Dateien-App – etwa aus Google Drive oder iCloud Drive. Die App liest alle Formeln und rechnet sie selbst auf dem iPhone nach – genau wie Google Sheets bzw. Excel.")
                         .foregroundStyle(.secondary)
 
                     VStack(alignment: .leading, spacing: 12) {
@@ -54,11 +54,11 @@ struct ImportView: View {
                     .disabled(store.isLoading)
 
                     if store.isLoading {
-                        ProgressView("Datei wird gelesen …")
+                        ProgressView("Datei wird gelesen und berechnet …")
                             .frame(maxWidth: .infinity)
                     }
 
-                    Text("Tipp: Speichert die Datei nach Änderungen in Excel einmal ab, damit alle Ergebnisse aktuell in der Datei stehen. Bei einer neuen Version einfach unter „Daten“ erneut importieren.")
+                    Text("Tipp: Aus Google Sheets: ⋮ → Teilen und exportieren → Kopie senden → Microsoft Excel (.xlsx) → „Rente“ wählen. Bei einer neuen Version einfach erneut importieren.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

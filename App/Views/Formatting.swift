@@ -55,8 +55,6 @@ enum Fmt {
     static func date(_ date: Date) -> String {
         date.formatted(.dateTime.day().month(.twoDigits).year().locale(locale))
     }
-
-    static func choice(_ is67: Bool) -> String { is67 ? "67 (ohne Abschlag)" : "63 (mit Abschlag)" }
 }
 
 extension View {
@@ -119,19 +117,5 @@ struct MetricTile: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
-    }
-}
-
-/// Umschalter „heutige €“ / „nominal“.
-struct ValueModePicker: View {
-    @Environment(PlanStore.self) private var store
-
-    var body: some View {
-        @Bindable var store = store
-        Picker("Darstellung", selection: $store.showNominal) {
-            Text("Heutige €").tag(false)
-            Text("Nominal").tag(true)
-        }
-        .pickerStyle(.segmented)
     }
 }

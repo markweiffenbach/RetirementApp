@@ -3,27 +3,31 @@ import SwiftUI
 
 struct YearsView: View {
     @Environment(PlanStore.self) private var store
-    @State private var useScenario = false
+    @State private var useScenario = true
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Picker("Grundlage", selection: $useScenario) {
-                        Text("Excel-Basis").tag(false)
-                        Text("Was-wäre-wenn").tag(true)
+                if store.hasChanges {
+                    Section {
+                        Picker("Grundlage", selection: $useScenario) {
+                            Text("Mit Änderungen").tag(true)
+                            Text("Laut Datei").tag(false)
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
-                    ValueModePicker()
                 }
-                if let result = useScenario ? store.result : store.baseResult {
-                    ForEach(result.rows) { row in
+                if let table = (useScenario && store.hasChanges ? store.current : store.base)?.years {
+                    let workStop = (useScenario ? store.current : store.base)?.metrics.workStopYear
+                    ForEach(table.rows) { row in
                         NavigationLink {
-                            YearDetailView(row: row)
+                            YearDetailView(table: table, row: row)
                         } label: {
-                            YearRowView(row: row, workStop: result.scenario.workStopYear)
+                            YearRowView(table: table, row: row, workStop: workStop)
                         }
                     }
+                } else {
+                    Text("Das Blatt „Simulation“ wurde nicht gefunden.").foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Jahr für Jahr")
@@ -32,31 +36,34 @@ struct YearsView: View {
 }
 
 private struct YearRowView: View {
-    @Environment(PlanStore.self) private var store
-    let row: YearRow
-    let workStop: Int
+    let table: YearTable
+    let row: YearTable.Row
+    let workStop: Int?
 
     var body: some View {
+        let ages = table.headers.enumerated()
+            .filter { $0.element.lowercased().hasPrefix("alter ") }
+            .compactMap { row.cells[$0.offset].number.map { String(Int($0)) } }
+        let depot = table.realDepotColumn.flatMap { row.cells[$0].number }
+        let withdrawal = table.withdrawalColumn.flatMap { row.cells[$0].number } ?? 0
+        let contribution = table.contributionColumn.flatMap { row.cells[$0].number } ?? 0
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: Fmt.year(row.year)).font(.headline.monospacedDigit())
-                Text(verbatim: "Alter \(row.ageA) / \(row.ageB)\(row.year == workStop ? " · Arbeitsende" : "")")
+                Text(verbatim: String(row.year)).font(.headline.monospacedDigit())
+                Text(verbatim: (ages.isEmpty ? "" : "Alter " + ages.joined(separator: " / "))
+                        + (row.year == workStop ? " · Arbeitsende" : ""))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                Text(verbatim: Fmt.compact(store.capital(row)))
+                Text(verbatim: Fmt.compact(depot ?? 0))
                     .font(.subheadline.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(row.unclampedEndCapital < 0 ? Color.red : Color.primary)
-                if row.withdrawal > 0 {
-                    Text(verbatim: "Entnahme \(Fmt.compact(store.flow(row.grossWithdrawal, in: row)))")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                } else {
-                    Text(verbatim: "Sparen \(Fmt.compact(store.flow(row.etfContribution + row.extraContribution, in: row)))")
-                        .font(.caption)
-                        .foregroundStyle(.green)
+                    .foregroundStyle((depot ?? 0) <= 0 ? Color.red : Color.primary)
+                if withdrawal > 0 {
+                    Text(verbatim: "Entnahme \(Fmt.compact(withdrawal))").font(.caption).foregroundStyle(.orange)
+                } else if contribution > 0 {
+                    Text(verbatim: "Sparen \(Fmt.compact(contribution))").font(.caption).foregroundStyle(.green)
                 }
             }
         }
@@ -64,53 +71,29 @@ private struct YearRowView: View {
 }
 
 struct YearDetailView: View {
-    @Environment(PlanStore.self) private var store
-    let row: YearRow
+    let table: YearTable
+    let row: YearTable.Row
+    @State private var search = ""
 
     var body: some View {
         List {
-            Section("Einnahmen (netto)") {
-                line("Gehälter", row.salary)
-                line("Zeitwertkonto", row.azk)
-                line("Renten \(store.personA)", row.pensionsA)
-                line("Renten \(store.personB)", row.pensionsB)
-                line("Einmalzahlungen", row.lumpSums)
-                line("Summe", row.totalIncome, bold: true)
-            }
-            Section("Ausgaben") {
-                line("Bedarf inkl. PKV", row.need)
-                line("ETF-Sparrate", row.etfContribution)
-            }
-            Section("Depot") {
-                line("Kapital Jahresbeginn", row.beginCapital)
-                line("Zusätzlich angelegt", row.extraContribution)
-                line("Netto-Entnahme", row.withdrawal)
-                line("Brutto-Verkauf inkl. Steuer", row.grossWithdrawal)
-                line("Abgeltungsteuer + Soli", row.taxPaid)
-                if row.shortfall > 0 {
-                    line("Deckungslücke (Depot leer)", row.shortfall, bold: true)
-                        .foregroundStyle(.red)
-                }
-                LabeledContent("Gewinnanteil im Depot", value: Fmt.percent(row.gainRatio))
-                LabeledContent("Rendite nominal", value: Fmt.percent(row.nominalReturn))
-                line("Kapital Jahresende", row.endCapital, bold: true, nominalFactor: row.nominalCapitalFactor)
-            }
             Section {
-                Text("Beträge: \(store.valueSuffix). Umschalten im Reiter „Jahre“ oder „Übersicht“.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                ForEach(Array(table.headers.enumerated()), id: \.offset) { index, header in
+                    if index < row.cells.count, !header.isEmpty, header.lowercased() != "jahr",
+                       search.isEmpty || header.localizedCaseInsensitiveContains(search) {
+                        LabeledContent {
+                            Text(verbatim: row.cells[index].text.isEmpty ? "–" : row.cells[index].text)
+                                .monospacedDigit()
+                        } label: {
+                            Text(header).font(.subheadline)
+                        }
+                    }
+                }
+            } footer: {
+                Text("Alle Spalten des Blatts „\(table.sheetName)“ für dieses Jahr. Beträge wie in der Datei (in der Regel heutige €).")
             }
         }
-        .navigationTitle(Fmt.year(row.year))
-    }
-
-    /// Jahresflüsse und Kapital zu Jahresbeginn: Inflation bis Jahresbeginn; Kapital zu Jahresende: bis Jahresende.
-    private func line(_ label: String, _ value: Double, bold: Bool = false, nominalFactor: Double? = nil) -> some View {
-        let shown = store.showNominal ? value * (nominalFactor ?? row.nominalFlowFactor) : value
-        return LabeledContent {
-            Text(verbatim: Fmt.euro(shown)).monospacedDigit().fontWeight(bold ? .semibold : .regular)
-        } label: {
-            Text(label).fontWeight(bold ? .semibold : .regular)
-        }
+        .searchable(text: $search, prompt: "Spalte suchen")
+        .navigationTitle(String(row.year))
     }
 }

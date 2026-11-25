@@ -1,8 +1,7 @@
 import Foundation
 
-/// Darstellungsunabhängige Beschreibung eines Diagramms – entweder aus der Excel-Datei gelesen
-/// oder von der App aus einer Simulation erzeugt. Unterstützt Linien, (gestapelte) Balken,
-/// Kombinationen daraus und eine zweite y-Achse rechts.
+/// Darstellungsunabhängige Beschreibung eines Diagramms mit Werten. Unterstützt Linien, (gestapelte)
+/// Balken, Flächen, Kombinationen daraus und eine zweite y-Achse rechts.
 public struct ChartModel: Identifiable, Hashable, Sendable {
     public let id: String
     public var title: String
@@ -10,10 +9,10 @@ public struct ChartModel: Identifiable, Hashable, Sendable {
     public var yAxisTitle: String
     public var secondaryAxisTitle: String
     public var stackedBars: Bool
-    /// Beschriftungen der x-Achse in Reihenfolge (z. B. Jahre oder Szenarionamen).
+    /// Beschriftungen der x-Achse in Reihenfolge (z. B. Jahre).
     public var categories: [String]
     public var series: [ChartSeries]
-    /// Tabellenblatt, auf dem das Diagramm in Excel liegt (nur bei Excel-Diagrammen).
+    /// Tabellenblatt, auf dem das Diagramm in Excel liegt.
     public var sheet: String?
 
     public init(id: String, title: String, xAxisTitle: String = "", yAxisTitle: String = "",
@@ -35,13 +34,13 @@ public struct ChartModel: Identifiable, Hashable, Sendable {
 }
 
 public struct ChartSeries: Identifiable, Hashable, Sendable {
-    public enum Kind: String, Hashable, Sendable {
+    public enum Kind: String, Hashable, Codable, Sendable {
         case line
         case bar
         case area
     }
 
-    public enum Dash: String, Hashable, Sendable {
+    public enum Dash: String, Hashable, Codable, Sendable {
         case solid
         case dashed
         case dotted
@@ -57,7 +56,7 @@ public struct ChartSeries: Identifiable, Hashable, Sendable {
     public var lineWidth: Double
     public var dash: Dash
     public var secondaryAxis: Bool
-    /// Ein Wert je Kategorie (`nil` = keine Daten, z. B. leere Zelle).
+    /// Ein Wert je Kategorie (`nil` = keine Daten, z. B. leere Zelle oder #NV).
     public var values: [Double?]
 
     public init(id: String, name: String, kind: Kind = .line, colorHex: String, lineWidth: Double = 2,
@@ -77,53 +76,146 @@ public struct ChartSeries: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Zellbereich wie `'Simulation (real)'!$A$2:$A$58`.
-public struct CellRange: Hashable, Sendable {
-    public let sheet: String
-    public let start: CellAddress
-    public let end: CellAddress
-
-    public init?(formula: String) {
-        let trimmed = formula.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let bang = trimmed.lastIndex(of: "!") else { return nil }
-        var sheetPart = String(trimmed[..<bang])
-        if sheetPart.hasPrefix("'"), sheetPart.hasSuffix("'"), sheetPart.count >= 2 {
-            sheetPart = String(sheetPart.dropFirst().dropLast()).replacingOccurrences(of: "''", with: "'")
-        }
-        let cells = trimmed[trimmed.index(after: bang)...].replacingOccurrences(of: "$", with: "")
-            .split(separator: ":").map(String.init)
-        guard !sheetPart.isEmpty, (1...2).contains(cells.count), let start = CellAddress(cells[0]),
-              let end = CellAddress(cells[cells.count - 1]) else { return nil }
-        self.sheet = sheetPart
-        self.start = CellAddress(column: min(start.column, end.column), row: min(start.row, end.row))
-        self.end = CellAddress(column: max(start.column, end.column), row: max(start.row, end.row))
+/// Aufbau eines Excel-Diagramms mit den Zellbereichen seiner Daten (ohne Werte).
+public struct ChartSpec: Hashable, Codable, Sendable {
+    public struct Series: Hashable, Codable, Sendable {
+        public let index: Int
+        public let literalName: String?
+        public let nameCell: CellArea?
+        public let values: CellArea
+        public let categories: CellArea?
+        public let kind: ChartSeries.Kind
+        public let colorHex: String
+        public let lineWidth: Double
+        public let dash: ChartSeries.Dash
+        public let secondaryAxis: Bool
     }
 
-    /// Zelladressen zeilenweise von links oben nach rechts unten.
-    public var addresses: [CellAddress] {
-        (start.row...end.row).flatMap { row in
-            (start.column...end.column).map { CellAddress(column: $0, row: row) }
+    public let id: String
+    public let sheet: String
+    /// Zeile (1-basiert), an der das Diagramm auf dem Blatt beginnt.
+    public let anchorRow: Int
+    public let anchorColumn: Int
+    public let title: String
+    public let xAxisTitle: String
+    public let yAxisTitle: String
+    public let secondaryAxisTitle: String
+    public let stackedBars: Bool
+    public let series: [Series]
+
+    /// Erzeugt das Diagramm mit den Werten einer Berechnung.
+    public func chart(using calculation: Calculation) -> ChartModel {
+        var categories: [String] = []
+        var models: [ChartSeries] = []
+        for item in series {
+            let values = cells(item.values, calculation).map(ChartSpec.numeric)
+            if let range = item.categories {
+                let labels = cells(range, calculation).map(ChartSpec.label)
+                if labels.count > categories.count { categories = labels }
+            }
+            var name = item.literalName ?? "Reihe \(item.index + 1)"
+            if let cell = item.nameCell {
+                let text = calculation.value(sheet: cell.sheet, row: cell.top, column: cell.left).concatenationText
+                if !text.isEmpty { name = text }
+            }
+            models.append(ChartSeries(id: "\(item.index)|\(item.values.sheet):\(item.values.top):\(item.values.left)",
+                                      name: name, kind: item.kind, colorHex: item.colorHex, lineWidth: item.lineWidth,
+                                      dash: item.dash, secondaryAxis: item.secondaryAxis, values: values))
+        }
+        if categories.isEmpty {
+            categories = (1...max(1, models.map(\.values.count).max() ?? 1)).map(String.init)
+        }
+        ChartSpec.trimEmptyCategories(&categories, &models)
+        ChartSpec.disambiguateNames(&models)
+        return ChartModel(id: id, title: title, xAxisTitle: xAxisTitle, yAxisTitle: yAxisTitle,
+                          secondaryAxisTitle: secondaryAxisTitle, stackedBars: stackedBars,
+                          categories: categories, series: models, sheet: sheet)
+    }
+
+    private func cells(_ area: CellArea, _ calculation: Calculation) -> [Value] {
+        var result: [Value] = []
+        for row in area.top...area.bottom {
+            for column in area.left...area.right {
+                result.append(calculation.value(sheet: area.sheet, row: row, column: column))
+            }
+        }
+        return result
+    }
+
+    static func numeric(_ value: Value) -> Double? {
+        switch value {
+        case .number(let number): return number
+        case .bool(let flag): return flag ? 1 : 0
+        case .string(let text): return Value.parseNumber(text)
+        default: return nil
+        }
+    }
+
+    static func label(_ value: Value) -> String {
+        switch value {
+        case .number(let number):
+            return number.rounded() == number && abs(number) < 1e9 ? String(Int(number)) : NumberFormatter.general(number)
+        case .string(let text): return text
+        case .bool(let flag): return flag ? "Ja" : "Nein"
+        case .error(let error): return error.rawValue
+        case .empty: return ""
+        case .array(let matrix): return label(matrix.items.first ?? .empty)
+        }
+    }
+
+    /// Entfernt Kategorien am Ende, für die keine Reihe einen Wert hat (z. B. Jahre nach dem Modellende).
+    static func trimEmptyCategories(_ categories: inout [String], _ series: inout [ChartSeries]) {
+        let count = max(categories.count, series.map(\.values.count).max() ?? 0)
+        var last = -1
+        for index in 0..<count {
+            let hasLabel = categories.indices.contains(index) && !categories[index].isEmpty
+            if series.contains(where: { $0.value(at: index) != nil }) && (hasLabel || categories.isEmpty) {
+                last = index
+            }
+        }
+        let keep = last + 1
+        categories = Array(categories.prefix(keep))
+        while categories.count < keep { categories.append(String(categories.count + 1)) }
+        for index in series.indices {
+            var values = Array(series[index].values.prefix(keep))
+            while values.count < keep { values.append(nil) }
+            series[index].values = values
+        }
+    }
+
+    /// Gleiche Reihennamen eindeutig machen, damit Legende und Ablesewerte unterscheidbar bleiben.
+    static func disambiguateNames(_ series: inout [ChartSeries]) {
+        let duplicates = Dictionary(grouping: series.map(\.name), by: { $0 }).filter { $0.value.count > 1 }.keys
+        var seen: [String: Int] = [:]
+        for index in series.indices where duplicates.contains(series[index].name) {
+            let name = series[index].name
+            seen[name, default: 0] += 1
+            if seen[name]! > 1 { series[index].name = "\(name) (\(seen[name]!))" }
         }
     }
 }
 
-/// Liest die in einer .xlsx-Datei enthaltenen Diagramme (DrawingML) mit ihren zuletzt gespeicherten Werten.
+/// Liest die in einer .xlsx-Datei enthaltenen Diagramme (DrawingML).
 enum ExcelChartReader {
     static let palette = ["1F77B4", "D62728", "2CA02C", "FF7F0E", "9467BD", "8C564B", "E377C2", "7F7F7F"]
 
-    static func charts(in workbook: XLSXWorkbook) -> [ChartModel] {
-        var result: [ChartModel] = []
-        for sheetName in workbook.sheetNames {
-            for chartPath in workbook.chartPaths(onSheet: sheetName) {
-                guard let data = try? workbook.part(chartPath), let root = try? XMLTreeBuilder.parse(data),
-                      let chart = parse(root, id: chartPath, sheet: sheetName, workbook: workbook) else { continue }
+    static func charts(in package: XLSXPackage, sheetIndex: @escaping (String) -> Int?) -> [ChartSpec] {
+        var result: [ChartSpec] = []
+        for sheetName in package.sheetNames {
+            for placed in package.charts(onSheet: sheetName) {
+                guard let data = try? package.part(placed.path), let root = try? XMLTreeBuilder.parse(data),
+                      let chart = parse(root, id: placed.path, sheet: sheetName,
+                                        anchor: (placed.row == Int.max ? Int.max : placed.row + 1,
+                                                 placed.column == Int.max ? Int.max : placed.column + 1),
+                                        sheetIndex: sheetIndex) else { continue }
                 result.append(chart)
             }
         }
         return result
     }
 
-    static func parse(_ root: XMLElementNode, id: String, sheet: String?, workbook: XLSXWorkbook) -> ChartModel? {
+    static func parse(_ root: XMLElementNode, id: String, sheet: String, anchor: (row: Int, column: Int),
+                      sheetIndex: @escaping (String) -> Int?) -> ChartSpec? {
         guard let chart = root.child("chart") ?? root.descendants("chart").first,
               let plotArea = chart.child("plotArea") else { return nil }
 
@@ -144,10 +236,8 @@ enum ExcelChartReader {
         let categoryAxis = plotArea.children.first { ["catAx", "dateAx"].contains($0.name) && $0.child("title") != nil }
             ?? plotArea.children.first { ["catAx", "dateAx"].contains($0.name) }
 
-        var series: [ChartSeries] = []
-        var categories: [String] = []
+        var series: [ChartSpec.Series] = []
         var stacked = false
-
         for group in plotArea.children {
             let kind: ChartSeries.Kind
             switch group.name {
@@ -161,56 +251,55 @@ enum ExcelChartReader {
             }
             let groupAxes = Set(group.children("axId").compactMap { $0.attribute("val") })
             let onSecondary = !groupAxes.isDisjoint(with: secondaryAxisIDs)
-
             for node in group.children("ser") {
-                guard let parsed = parseSeries(node, index: series.count, kind: kind, secondary: onSecondary,
-                                               workbook: workbook) else { continue }
-                if parsed.categories.count > categories.count { categories = parsed.categories }
-                series.append(parsed.series)
+                if let parsed = parseSeries(node, index: series.count, kind: kind, secondary: onSecondary,
+                                            sheetIndex: sheetIndex) {
+                    series.append(parsed)
+                }
             }
         }
         guard !series.isEmpty else { return nil }
-        if categories.isEmpty {
-            categories = (1...(series.map(\.values.count).max() ?? 1)).map(String.init)
-        }
-        trimEmptyCategories(&categories, &series)
-        disambiguateNames(&series)
+        return ChartSpec(id: id, sheet: sheet, anchorRow: anchor.row, anchorColumn: anchor.column,
+                         title: text(of: chart.child("title")), xAxisTitle: text(of: categoryAxis?.child("title")),
+                         yAxisTitle: text(of: primaryValueAxis?.child("title")),
+                         secondaryAxisTitle: text(of: secondaryValueAxis?.child("title")),
+                         stackedBars: stacked, series: series)
+    }
 
-        return ChartModel(id: id, title: text(of: chart.child("title")),
-                          xAxisTitle: text(of: categoryAxis?.child("title")),
-                          yAxisTitle: text(of: primaryValueAxis?.child("title")),
-                          secondaryAxisTitle: text(of: secondaryValueAxis?.child("title")),
-                          stackedBars: stacked, categories: categories, series: series, sheet: sheet)
+    private static func area(_ formula: String?, sheetIndex: @escaping (String) -> Int?) -> CellArea? {
+        guard let formula else { return nil }
+        let parser = FormulaParser(sheetIndex: sheetIndex, definedName: { _ in nil })
+        guard let compiled = try? parser.parse(formula, row: 1, column: 1) else { return nil }
+        switch compiled.expression {
+        case .cell(let target) where target.sheet >= 0:
+            return CellArea(sheet: target.sheet, top: target.row, left: target.column, bottom: target.row,
+                            right: target.column)
+        case .area(let start, let end) where start.sheet >= 0:
+            return CellArea(sheet: start.sheet, top: start.row, left: start.column, bottom: end.row, right: end.column)
+        default:
+            return nil
+        }
     }
 
     private static func parseSeries(_ node: XMLElementNode, index: Int, kind: ChartSeries.Kind, secondary: Bool,
-                                    workbook: XLSXWorkbook) -> (series: ChartSeries, categories: [String])? {
+                                    sheetIndex: @escaping (String) -> Int?) -> ChartSpec.Series? {
         let valueNode = node.child("val") ?? node.child("yVal")
         let categoryNode = node.child("cat") ?? node.child("xVal")
-        guard let valueFormula = valueNode?.descendants("f").first?.text,
-              let valueRange = CellRange(formula: valueFormula) else { return nil }
+        guard let values = area(valueNode?.descendants("f").first?.text, sheetIndex: sheetIndex) else { return nil }
+        let categories = area(categoryNode?.descendants("f").first?.text, sheetIndex: sheetIndex)
 
-        let values = cells(valueRange, workbook: workbook).map(numeric)
-        var categories: [String] = []
-        if let formula = categoryNode?.descendants("f").first?.text, let range = CellRange(formula: formula) {
-            categories = cells(range, workbook: workbook).map(label)
-        }
-
-        var name = "Reihe \(index + 1)"
+        var literal: String?
+        var nameCell: CellArea?
         if let tx = node.child("tx") {
-            if let formula = tx.descendants("f").first?.text, let reference = CellReference(formula: formula),
-               let cell = try? workbook.value(at: reference), !cell.text.isEmpty {
-                name = cell.text
-            } else if let literal = tx.descendants("v").first?.text, !literal.isEmpty {
-                name = literal
-            }
+            nameCell = area(tx.descendants("f").first?.text, sheetIndex: sheetIndex)
+            if let value = tx.descendants("v").first?.text, !value.isEmpty { literal = value }
         }
 
         let shape = node.child("spPr")
         let line = shape?.child("ln")
         let lineColor = line?.child("solidFill")?.descendants("srgbClr").first?.attribute("val")
         let fillColor = shape?.child("solidFill")?.descendants("srgbClr").first?.attribute("val")
-        let color = (kind == .bar ? fillColor ?? lineColor : lineColor ?? fillColor) ?? palette[index % palette.count]
+        let color = (kind == .line ? lineColor ?? fillColor : fillColor ?? lineColor) ?? palette[index % palette.count]
         let widthEMU = line?.attribute("w").flatMap(Double.init) ?? 19_050
         let dash: ChartSeries.Dash
         switch line?.descendants("prstDash").first?.attribute("val") ?? "solid" {
@@ -219,70 +308,9 @@ enum ExcelChartReader {
         case "dashDot", "lgDashDot", "lgDashDotDot", "sysDashDot", "sysDashDotDot": dash = .dashDot
         default: dash = .solid
         }
-
-        let series = ChartSeries(id: "\(index)|\(valueFormula)", name: name, kind: kind, colorHex: color.uppercased(),
-                                 lineWidth: max(1, widthEMU / 12_700), dash: dash, secondaryAxis: secondary,
-                                 values: values)
-        return (series, categories)
-    }
-
-    /// Entfernt Kategorien am Ende, für die keine Reihe einen Wert hat (z. B. Jahre nach dem Modellende).
-    private static func trimEmptyCategories(_ categories: inout [String], _ series: inout [ChartSeries]) {
-        let count = max(categories.count, series.map(\.values.count).max() ?? 0)
-        var last = -1
-        for index in 0..<count where series.contains(where: { $0.value(at: index) != nil }) {
-            last = index
-        }
-        let keep = last + 1
-        categories = Array(categories.prefix(keep))
-        while categories.count < keep { categories.append(String(categories.count + 1)) }
-        for index in series.indices {
-            var values = Array(series[index].values.prefix(keep))
-            while values.count < keep { values.append(nil) }
-            series[index].values = values
-        }
-    }
-
-    /// Gleiche Reihennamen eindeutig machen, damit Legende und Ablesewerte unterscheidbar bleiben.
-    private static func disambiguateNames(_ series: inout [ChartSeries]) {
-        let duplicates = Dictionary(grouping: series.map(\.name), by: { $0 }).filter { $0.value.count > 1 }.keys
-        var seen: [String: Int] = [:]
-        for index in series.indices where duplicates.contains(series[index].name) {
-            let name = series[index].name
-            seen[name, default: 0] += 1
-            let formula = series[index].id.split(separator: "|", maxSplits: 1).last.map(String.init) ?? ""
-            if let sheet = CellRange(formula: formula)?.sheet, seen[name]! > 1 {
-                series[index].name = "\(name) · \(sheet)"
-            } else if seen[name]! > 1 {
-                series[index].name = "\(name) (\(seen[name]!))"
-            }
-        }
-    }
-
-    private static func cells(_ range: CellRange, workbook: XLSXWorkbook) -> [CellValue?] {
-        guard let sheet = try? workbook.sheet(named: range.sheet) else { return [] }
-        return range.addresses.map { sheet[$0.string] }
-    }
-
-    private static func numeric(_ value: CellValue?) -> Double? {
-        switch value {
-        case .number(let number): return number
-        case .bool(let flag): return flag ? 1 : 0
-        case .string(let text):
-            return Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
-        default: return nil
-        }
-    }
-
-    private static func label(_ value: CellValue?) -> String {
-        switch value {
-        case .number(let number):
-            return number.rounded() == number && abs(number) < 1e9 ? String(Int(number)) : String(number)
-        case .string(let text): return text
-        case .bool(let flag): return flag ? "Ja" : "Nein"
-        case .error(let code): return code
-        case nil: return ""
-        }
+        return ChartSpec.Series(index: index, literalName: literal, nameCell: nameCell, values: values,
+                                categories: categories, kind: kind, colorHex: color.uppercased(),
+                                lineWidth: max(1, widthEMU / 12_700), dash: dash, secondaryAxis: secondary)
     }
 
     private static func text(of title: XMLElementNode?) -> String {

@@ -7,208 +7,249 @@ struct DashboardView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                if let result = store.baseResult, let inputs = store.inputs {
-                    content(result: result, inputs: inputs)
-                        .padding()
+                if let base = store.base {
+                    VStack(alignment: .leading, spacing: 16) {
+                        StatusBanner(metrics: base.metrics)
+                        if store.hasChanges {
+                            Label("Hier steht der Plan laut Datei. Deine Änderungen siehst du unter „Was wäre wenn“.",
+                                  systemImage: "info.circle")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        ReportView(blocks: base.dashboard, subtitle: chartSubtitle)
+                    }
+                    .padding()
+                } else if store.isLoading {
+                    ProgressView("Datei wird gelesen und berechnet …")
+                        .padding(.top, 80)
                 }
             }
             .navigationTitle("Übersicht")
         }
     }
 
-    @ViewBuilder
-    private func content(result: SimulationResult, inputs: ModelInputs) -> some View {
-        let scenario = result.scenario
-        let derived = result.derived
-        let fullPensionYear = max(derived.pensionStartA, derived.pensionStartB)
-        let pensionRow = result.row(fullPensionYear)
-        let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-
-        VStack(alignment: .leading, spacing: 16) {
-            StatusBanner(result: result, earliest: store.earliestWorkStop)
-
-            ValueModePicker()
-
-            LazyVGrid(columns: columns, spacing: 12) {
-                MetricTile(title: "Depot heute", value: Fmt.compact(scenario.initialCapital),
-                           detail: "Stand Updates-Log", systemImage: "banknote")
-                MetricTile(title: "Depot bei Arbeitsende \(Fmt.year(scenario.workStopYear))",
-                           value: Fmt.compact(result.row(scenario.workStopYear).map(store.capital) ?? 0),
-                           detail: store.valueSuffix, systemImage: "flag.checkered")
-                MetricTile(title: "Depot am Ende \(Fmt.year(inputs.endYear))",
-                           value: Fmt.compact(result.rows.last.map(store.capital) ?? 0),
-                           detail: store.valueSuffix, systemImage: "hourglass.bottomhalf.filled")
-                MetricTile(title: "Frühestes Arbeitsende",
-                           value: store.earliestWorkStop.map(Fmt.year) ?? "–",
-                           detail: "geplant: \(Fmt.year(scenario.workStopYear))", systemImage: "calendar.badge.clock",
-                           tint: .green)
-                MetricTile(title: "Netto-Renten ab \(Fmt.year(fullPensionYear))",
-                           value: Fmt.euro(((pensionRow?.pensionsA ?? 0) + (pensionRow?.pensionsB ?? 0)) / 12),
-                           detail: "pro Monat, heutige €", systemImage: "person.2.fill", tint: .indigo)
-                MetricTile(title: "Bedarf im Ruhestand",
-                           value: Fmt.euro(scenario.monthlyNeed),
-                           detail: "pro Monat + PKV", systemImage: "cart.fill", tint: .orange)
-            }
-
-            ExcelChartsSection()
-
-            if store.plan?.charts.isEmpty ?? true {
-                // Datei ohne Diagramme: gleiche Darstellung, live aus der App-Rechnung
-                ChartCard(model: ChartFactory.capital(result), subtitle: "berechnet von der App")
-                ChartCard(model: ChartFactory.coverage(result, personA: store.personA, personB: store.personB),
-                          subtitle: "berechnet von der App", height: 320)
-            }
-
-            GroupBox("Zeitstrahl") {
-                TimelineList(result: result, inputs: inputs)
-            }
-
-            GroupBox("Annahmen aus Excel") {
-                VStack(spacing: 8) {
-                    AssumptionRow(label: "Rendite nominal", value: Fmt.percent(scenario.nominalReturn))
-                    AssumptionRow(label: "Inflation", value: Fmt.percent(scenario.inflation))
-                    AssumptionRow(label: "Rendite real", value: Fmt.percent(scenario.realReturn, digits: 2))
-                    AssumptionRow(label: "Bedarf Erwerbsphase", value: Fmt.euro(scenario.annualNeedWorkPhase) + " / Jahr")
-                    AssumptionRow(label: "ETF-Sparrate", value: Fmt.euro(scenario.etfMonthly) + " / Monat")
-                    AssumptionRow(label: "Rente \(store.personA)", value: Fmt.choice(scenario.personA67))
-                    AssumptionRow(label: "Rente \(store.personB)", value: Fmt.choice(scenario.personB67))
-                }
-            }
-        }
+    private var chartSubtitle: String {
+        "berechnet aus deiner Datei · Stand \(Fmt.date(store.importedAt ?? Date()))"
     }
 }
 
-/// Alle Diagramme aus der Excel-Datei, gruppiert nach Tabellenblatt (Dashboard zuerst).
-struct ExcelChartsSection: View {
-    @Environment(PlanStore.self) private var store
-
-    private var groups: [(sheet: String, charts: [ChartModel])] {
-        let charts = store.plan?.charts ?? []
-        var order: [String] = []
-        var bySheet: [String: [ChartModel]] = [:]
-        for chart in charts {
-            let sheet = chart.sheet ?? "Excel"
-            if bySheet[sheet] == nil { order.append(sheet) }
-            bySheet[sheet, default: []].append(chart)
-        }
-        let ordered = order.filter { $0 == "Dashboard" } + order.filter { $0 != "Dashboard" }
-        return ordered.map { ($0, bySheet[$0] ?? []) }
-    }
-
-    var body: some View {
-        ForEach(groups, id: \.sheet) { group in
-            VStack(alignment: .leading, spacing: 12) {
-                Label(group.sheet == "Dashboard" ? "Dein Excel-Dashboard" : "Excel: \(group.sheet)",
-                      systemImage: "tablecells")
-                    .font(.headline)
-                    .padding(.top, 4)
-                ForEach(group.charts) { chart in
-                    ChartCard(model: chart, subtitle: "aus der Excel-Datei · Stand \(Fmt.date(store.plan?.importedAt ?? Date()))",
-                              height: chart.hasBars && chart.categories.count > 12 ? 320 : 260)
-                }
-            }
-        }
-    }
-}
-
-struct AssumptionRow: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        HStack {
-            Text(label).foregroundStyle(.secondary)
-            Spacer()
-            Text(verbatim: value).monospacedDigit()
-        }
-        .font(.subheadline)
-    }
-}
-
+/// Ampel: Reicht das Depot bis zum Zieljahr?
 struct StatusBanner: View {
-    let result: SimulationResult
-    let earliest: Int?
+    let metrics: PlanMetrics
 
     var body: some View {
-        let ok = result.isFeasible
+        let ok = metrics.reachesTarget
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: ok ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                 .font(.title2)
                 .foregroundStyle(ok ? Color.green : Color.red)
             VStack(alignment: .leading, spacing: 4) {
-                Text(ok ? "Der Plan trägt" : "Achtung: Deckungslücke")
+                Text(ok ? "Der Plan trägt" : "Achtung: Das Geld reicht nicht")
                     .font(.headline)
-                if ok {
-                    Text(verbatim: "Das Depot reicht bei den Excel-Annahmen bis \(Fmt.year(result.rows.last?.year ?? 0)). Niedrigster Stand in der Brückenphase: \(Fmt.compact(result.minimumBridgeCapital)).")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text(verbatim: "Das Depot ist \(result.depletionYear.map(Fmt.year) ?? "") aufgebraucht.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+                Text(verbatim: detail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         .background((ok ? Color.green : Color.red).opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
     }
+
+    private var detail: String {
+        let target = metrics.targetYear.map(String.init) ?? "–"
+        if metrics.reachesTarget {
+            var text = "Das Depot reicht bis zum Zieljahr \(target)"
+            if let depot = metrics.depotAtTarget { text += " – dann noch \(Fmt.compact(depot)) (heutige €)" }
+            return text + "."
+        }
+        if let year = metrics.depletionYear {
+            return "Das Depot ist ab \(year) leer – vor dem Zieljahr \(target)."
+        }
+        return "Das Depot wird vor dem Zieljahr \(target) aufgebraucht."
+    }
 }
 
-struct TimelineList: View {
-    @Environment(PlanStore.self) private var store
-    let result: SimulationResult
-    let inputs: ModelInputs
+/// Stellt die Blöcke eines Berichtsblatts dar (Dashboard, Monte Carlo …). Mit `comparison`
+/// zeigen Kacheln zusätzlich den Wert aus der Datei, wenn er sich unterscheidet.
+struct ReportView: View {
+    let blocks: [ReportBlock]
+    var comparison: [CellKey: DisplayValue] = [:]
+    var subtitle: String?
+    var showTitle = false
 
-    private struct Event: Identifiable {
-        let id = UUID()
-        let year: Int
-        let title: String
-        let icon: String
-    }
-
-    private var events: [Event] {
-        let d = result.derived
-        let s = result.scenario
-        var list: [Event] = [
-            Event(year: s.workStopYear, title: "Arbeitsende (beide)", icon: "briefcase"),
-            Event(year: d.pensionStartA, title: "Gesetzliche Rente \(store.personA) (\(s.personA67 ? "67" : "63"))", icon: "person.fill"),
-            Event(year: d.pensionStartB, title: "Gesetzliche Rente \(store.personB) (\(s.personB67 ? "67" : "63"))", icon: "person.fill"),
-            Event(year: inputs.lumpYear, title: "Einmalzahlung Direktversicherung (netto \(Fmt.compact(d.lumpNet)))", icon: "gift"),
-            Event(year: inputs.privateB.startYear, title: "Private Rente \(store.personB)", icon: "doc.text"),
-            Event(year: inputs.riesterA.startYear, title: "Riester \(store.personA)", icon: "doc.text"),
-            Event(year: inputs.riesterB.startYear, title: "Riester \(store.personB)", icon: "doc.text"),
-            Event(year: inputs.ruerupA.startYear, title: "Rürup \(store.personA)", icon: "doc.text")
-        ]
-        for (year, amount) in d.bavPayouts.sorted(by: { $0.key < $1.key }) where amount > 1 {
-            list.append(Event(year: year, title: "Betriebliche Versorgung: Auszahlung netto \(Fmt.compact(amount))", icon: "building.columns"))
-        }
-        if d.riesterLumpNet > 0 {
-            list.append(Event(year: inputs.riesterA.startYear, title: "Riester \(store.personA): Teilkapital netto \(Fmt.compact(d.riesterLumpNet))", icon: "banknote"))
-        }
-        if d.propertySaleValue > 0 {
-            list.append(Event(year: s.workStopYear, title: "Verkauf der Immobilie (\(Fmt.compact(d.propertySaleValue))), danach Miete", icon: "house"))
-        }
-        if d.azkReleaseAllowed {
-            list.append(Event(year: s.workStopYear, title: "Zeitwertkonto: Freistellung für \(inputs.azkYears) Jahre", icon: "clock.arrow.circlepath"))
-        } else {
-            list.append(Event(year: s.workStopYear - 1, title: "Zeitwertkonto: Störfall-Einmalzahlung", icon: "exclamationmark.circle"))
-        }
-        return list.filter { $0.year >= inputs.startYear && $0.year <= inputs.endYear }.sorted { $0.year < $1.year }
-    }
+    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(events) { event in
-                HStack(spacing: 12) {
-                    Text(verbatim: Fmt.year(event.year))
-                        .font(.subheadline.monospacedDigit().weight(.semibold))
-                        .frame(width: 48, alignment: .leading)
-                    Image(systemName: event.icon).foregroundStyle(.tint).frame(width: 20)
-                    Text(event.title).font(.subheadline)
-                    Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                blockView(block)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: ReportBlock) -> some View {
+        switch block {
+        case .title(let text):
+            if showTitle {
+                Text(verbatim: text).font(.title3.bold())
+            }
+        case .section(let text):
+            Text(verbatim: text)
+                .font(.headline)
+                .padding(.top, 10)
+        case .tiles(let tiles):
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(tiles) { tile in
+                    ReportTileView(tile: tile, previous: tile.value.key.flatMap { comparison[$0] })
                 }
             }
+        case .bullet(let text):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("▸").foregroundStyle(.tint)
+                Text(verbatim: text).font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case .text(let text):
+            Text(verbatim: text)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        case .table(let header, let rows):
+            ReportTableView(header: header, rows: rows)
+        case .chart(let chart):
+            ChartCard(model: chart, subtitle: subtitle,
+                      height: chart.hasBars && chart.categories.count > 12 ? 320 : 260)
+        }
+    }
+}
+
+/// Mapping Zelle → angezeigter Wert aller Kacheln (für Vergleiche „vorher/nachher“).
+extension Array where Element == ReportBlock {
+    var tileValues: [CellKey: DisplayValue] {
+        var result: [CellKey: DisplayValue] = [:]
+        for block in self {
+            if case .tiles(let tiles) = block {
+                for tile in tiles { if let key = tile.value.key { result[key] = tile.value } }
+            }
+        }
+        return result
+    }
+
+    var charts: [ChartModel] {
+        compactMap { block in
+            if case .chart(let chart) = block { return chart }
+            return nil
+        }
+    }
+}
+
+struct ReportTileView: View {
+    let tile: ReportTile
+    var previous: DisplayValue?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: tile.label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: tile.value.text)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(valueColor)
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+            if let previous, previous.text != tile.value.text {
+                Text(verbatim: "Datei: \(previous.text)")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(deltaColor(previous))
+            }
+            if !tile.detail.isEmpty {
+                Text(verbatim: tile.detail)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
+        .padding(12)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var valueColor: Color {
+        let text = tile.value.text
+        if text.contains("✓") { return .green }
+        if text.contains("✗") { return .red }
+        return .primary
+    }
+
+    private func deltaColor(_ previous: DisplayValue) -> Color {
+        guard let now = tile.value.number, let before = previous.number else { return .orange }
+        return now >= before ? .green : .red
+    }
+}
+
+/// Tabelle eines Berichtsblatts: kurze Kennzahl-Tabellen als Liste, lange Tabellen zum Aufklappen.
+struct ReportTableView: View {
+    let header: [String]
+    let rows: [[DisplayValue]]
+    @State private var expanded = false
+
+    var body: some View {
+        if header.count <= 3 && rows.count <= 20 {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(verbatim: row.first?.text ?? "").font(.subheadline)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            if row.count > 1 {
+                                Text(verbatim: row[1].text)
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .multilineTextAlignment(.trailing)
+                            }
+                        }
+                        if row.count > 2, !row[2].text.isEmpty {
+                            Text(verbatim: row[2].text)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Divider()
+                }
+            }
+            .padding(12)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+        } else {
+            DisclosureGroup(isExpanded: $expanded) {
+                ScrollView(.horizontal) {
+                    Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: 6) {
+                        GridRow {
+                            ForEach(Array(header.enumerated()), id: \.offset) { _, title in
+                                Text(verbatim: title).font(.caption2.weight(.semibold)).frame(maxWidth: 110)
+                            }
+                        }
+                        Divider()
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                            GridRow {
+                                ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                                    Text(verbatim: cell.text).font(.caption2.monospacedDigit())
+                                }
+                            }
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+            } label: {
+                Text(verbatim: "Tabelle (\(rows.count) Zeilen)").font(.subheadline)
+            }
+            .padding(12)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
         }
     }
 }

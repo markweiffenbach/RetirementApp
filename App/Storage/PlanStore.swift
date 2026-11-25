@@ -2,27 +2,38 @@ import Foundation
 import Observation
 import RetirementCore
 
-/// Ein vom Nutzer gespeichertes Szenario.
-struct SavedScenario: Identifiable, Codable, Hashable {
-    var id = UUID()
-    var name: String
-    var scenario: Scenario
-    var createdAt = Date()
+private struct LoadedPlan: Sendable {
+    let document: PlanDocument
+    let snapshot: PlanSnapshot
 }
 
-/// Zentrale App-Daten: importierter Plan, aktuelles Szenario und Ergebnisse.
+private struct PlanExtras: Sendable {
+    let consistency: ConsistencyReport
+    let log: [LogEntry]
+    let guide: [TextParagraph]
+    let changeLog: [TextParagraph]
+}
+
+/// Zentrale App-Daten: importierte Arbeitsmappe, Berechnungen (Datei-Stand und „Was wäre wenn“) und Szenarien.
 @MainActor
 @Observable
 final class PlanStore {
-    private(set) var plan: PlanData?
-    private(set) var inputs: ModelInputs?
-    private(set) var validation: ValidationReport?
-    private(set) var baseResult: SimulationResult?
-    private(set) var result: SimulationResult?
-    private(set) var earliestWorkStop: Int?
+    private(set) var document: PlanDocument?
+    /// Ergebnisse mit den Werten aus der Datei.
+    private(set) var base: PlanSnapshot?
+    /// Ergebnisse mit geänderten Eingaben (`nil`, solange nichts geändert ist).
+    private(set) var scenario: PlanSnapshot?
+    private(set) var consistency: ConsistencyReport?
+    private(set) var logEntries: [LogEntry] = []
+    private(set) var guide: [TextParagraph] = []
+    private(set) var changeLog: [TextParagraph] = []
     private(set) var isLoading = false
+    private(set) var isCalculating = false
+    /// Geänderte Eingabezellen und ihre neuen Werte.
+    private(set) var overrides: [CellKey: Value] = [:]
+    /// Zählt jede Änderung der Eingaben (für Analysen, die neu rechnen müssen).
+    private(set) var revision = 0
     var errorMessage: String?
-    var showNominal = false
     /// Per „Öffnen mit“ empfangene Datei, die nach dem Entsperren importiert wird.
     var pendingImport: URL?
 
@@ -30,24 +41,25 @@ final class PlanStore {
         didSet { persistScenarios() }
     }
 
-    /// Das gerade bearbeitete „Was wäre wenn“-Szenario.
-    var scenario: Scenario? {
-        didSet { recalculate() }
-    }
+    private let worker = CalculationWorker()
+    private var recalculation: Task<Void, Never>?
 
-    var hasPlan: Bool { plan != nil }
-    var personA: String { plan?.personA ?? "Person A" }
-    var personB: String { plan?.personB ?? "Person B" }
+    var hasPlan: Bool { document != nil }
+    var hasChanges: Bool { !overrides.isEmpty }
+    /// Ergebnisse, die gerade gelten: mit Änderungen, sonst aus der Datei.
+    var current: PlanSnapshot? { scenario ?? base }
+    var importedAt: Date? { document?.workbook.importedAt }
+    var persons: [String] { base?.years?.persons ?? [] }
 
     // MARK: - Laden & Import
 
     func loadStoredPlan() async {
-        guard plan == nil else { return }
+        guard document == nil, !isLoading else { return }
         do {
             guard let data = try SecureStorage.read(SecureStorage.workbookFile) else { return }
             try await apply(data: data)
-            if let scenarioData = try SecureStorage.read(SecureStorage.scenariosFile) {
-                savedScenarios = (try? JSONDecoder().decode([SavedScenario].self, from: scenarioData)) ?? []
+            if let stored = try SecureStorage.read(SecureStorage.scenariosFile) {
+                savedScenarios = (try? JSONDecoder().decode([SavedScenario].self, from: stored)) ?? []
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -77,70 +89,140 @@ final class PlanStore {
     private func apply(data: Data) async throws {
         isLoading = true
         defer { isLoading = false }
-        let (plan, inputs) = try await Task.detached(priority: .userInitiated) {
-            let plan = try PlanImporter.load(data: data)
-            return (plan, try ModelInputs(plan: plan))
-        }.value
-        self.plan = plan
-        self.inputs = inputs
-        validation = ValidationReport.compare(plan: plan, inputs: inputs)
-        baseResult = Simulator.run(inputs, scenario: inputs.baseScenario)
-        earliestWorkStop = RetirementFinder.earliestFeasibleYear(inputs, scenario: inputs.baseScenario)
-        scenario = inputs.baseScenario
+        let loaded = try await worker.run { () throws -> LoadedPlan in
+            let document = try PlanDocument.load(data: data)
+            return LoadedPlan(document: document, snapshot: document.snapshot())
+        }
+        let document = loaded.document
+        // Gespeicherte Änderungen auf die neue Datei übertragen (gleiche Zellen)
+        let previousChanges = self.document.map { $0.changes(for: overrides) } ?? []
+        self.document = document
+        base = loaded.snapshot
+        scenario = nil
+        overrides = document.overrides(for: previousChanges).filter { key, value in
+            document.inputs.first { $0.key == key }.map { $0.original != value } ?? false
+        }
+        revision += 1
+        if !overrides.isEmpty { scheduleRecalculation(immediately: true) }
+
+        // Abgleich mit der Datei und Textblätter im Hintergrund
+        let extras = await worker.run { () -> PlanExtras in
+            let calculation = Calculation(workbook: document.workbook)
+            return PlanExtras(consistency: ConsistencyCheck.run(document.workbook, calculation: calculation),
+                              log: PlanTables.updatesLog(calculation: calculation),
+                              guide: PlanTables.paragraphs(sheet: PlanDocument.guideSheet, calculation: calculation),
+                              changeLog: PlanTables.paragraphs(sheet: PlanDocument.changeLogSheet, calculation: calculation))
+        }
+        consistency = extras.consistency
+        logEntries = extras.log
+        guide = extras.guide
+        changeLog = extras.changeLog
     }
 
     func deleteAllData() {
         try? SecureStorage.deleteAll()
-        plan = nil
-        inputs = nil
-        validation = nil
-        baseResult = nil
-        result = nil
-        earliestWorkStop = nil
+        recalculation?.cancel()
+        document = nil
+        base = nil
         scenario = nil
+        consistency = nil
+        logEntries = []
+        guide = []
+        changeLog = []
+        overrides = [:]
         savedScenarios = []
+        revision += 1
+    }
+
+    // MARK: - Eingaben ändern
+
+    /// Aktueller Wert einer Eingabe (geändert oder aus der Datei).
+    func value(of item: InputItem) -> Value {
+        overrides[item.key] ?? item.original
+    }
+
+    func isChanged(_ item: InputItem) -> Bool { overrides[item.key] != nil }
+
+    func setValue(_ value: Value, for item: InputItem) {
+        if value == item.original {
+            guard overrides[item.key] != nil else { return }
+            overrides[item.key] = nil
+        } else {
+            guard overrides[item.key] != value else { return }
+            overrides[item.key] = value
+        }
+        revision += 1
+        scheduleRecalculation()
+    }
+
+    func reset(_ item: InputItem) {
+        guard overrides[item.key] != nil else { return }
+        overrides[item.key] = nil
+        revision += 1
+        scheduleRecalculation(immediately: true)
+    }
+
+    func resetAll() {
+        guard !overrides.isEmpty else { return }
+        overrides = [:]
+        revision += 1
+        scheduleRecalculation(immediately: true)
+    }
+
+    var changedItems: [InputItem] {
+        document?.inputs.filter { overrides[$0.key] != nil } ?? []
+    }
+
+    /// Rechnet nach einer kurzen Pause neu (mehrere schnelle Änderungen ergeben nur eine Rechnung).
+    private func scheduleRecalculation(immediately: Bool = false) {
+        recalculation?.cancel()
+        guard let document else { return }
+        guard !overrides.isEmpty else {
+            scenario = nil
+            isCalculating = false
+            return
+        }
+        let overrides = overrides
+        isCalculating = true
+        recalculation = Task { [worker] in
+            if !immediately {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                if Task.isCancelled { return }
+            }
+            let snapshot = await worker.run { document.snapshot(overrides: overrides) }
+            if Task.isCancelled { return }
+            self.scenario = snapshot
+            self.isCalculating = false
+        }
+    }
+
+    // MARK: - Analysen
+
+    /// Führt eine Analyse mit den aktuellen Eingaben auf dem Rechen-Thread aus.
+    func analyze<T: Sendable>(_ work: @escaping @Sendable (PlanDocument, [CellKey: Value]) -> T) async -> T? {
+        guard let document else { return nil }
+        let overrides = overrides
+        return await worker.run { work(document, overrides) }
     }
 
     // MARK: - Szenarien
 
-    func resetScenario() {
-        scenario = inputs?.baseScenario
-    }
-
     func saveCurrentScenario(named name: String) {
-        guard let scenario else { return }
+        guard let document, !overrides.isEmpty else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         savedScenarios.append(SavedScenario(name: trimmed.isEmpty ? "Szenario \(savedScenarios.count + 1)" : trimmed,
-                                            scenario: scenario))
+                                            changes: document.changes(for: overrides)))
     }
 
-    func run(_ scenario: Scenario) -> SimulationResult? {
-        guard let inputs else { return nil }
-        return Simulator.run(inputs, scenario: scenario)
-    }
-
-    private func recalculate() {
-        guard let inputs, let scenario else {
-            result = nil
-            return
-        }
-        result = Simulator.run(inputs, scenario: scenario)
+    func load(_ saved: SavedScenario) {
+        guard let document else { return }
+        overrides = document.overrides(for: saved.changes)
+        revision += 1
+        scheduleRecalculation(immediately: true)
     }
 
     private func persistScenarios() {
-        guard plan != nil, let data = try? JSONEncoder().encode(savedScenarios) else { return }
+        guard document != nil, let data = try? JSONEncoder().encode(savedScenarios) else { return }
         try? SecureStorage.write(data, to: SecureStorage.scenariosFile)
     }
-
-    // MARK: - Anzeige real / nominal
-
-    func capital(_ row: YearRow) -> Double {
-        showNominal ? row.endCapital * row.nominalCapitalFactor : row.endCapital
-    }
-
-    func flow(_ value: Double, in row: YearRow) -> Double {
-        showNominal ? value * row.nominalFlowFactor : value
-    }
-
-    var valueSuffix: String { showNominal ? "nominal" : "heutige €" }
 }

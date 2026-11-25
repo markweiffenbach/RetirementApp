@@ -143,7 +143,7 @@ log "Baue App (Bundle-ID ${BUNDLE_ID}) …"
 if ! xcodebuild build \
         -project Rentenplanung.xcodeproj \
         -scheme Rentenplanung \
-        -configuration Debug \
+        -configuration Release \
         -destination 'generic/platform=iOS' \
         -derivedDataPath "$BUILD_DIR" \
         -allowProvisioningUpdates \
@@ -160,7 +160,7 @@ if ! xcodebuild build \
     exit 1
 fi
 
-APP_PATH="$BUILD_DIR/Build/Products/Debug-iphoneos/Rentenplanung.app"
+APP_PATH="$BUILD_DIR/Build/Products/Release-iphoneos/Rentenplanung.app"
 if [[ ! -d "${APP_PATH}" ]]; then
     log "App nicht gefunden: ${APP_PATH}"
     exit 1

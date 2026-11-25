@@ -6,7 +6,8 @@ let package = Package(
     defaultLocalization: "de",
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
-        .library(name: "RetirementCore", targets: ["RetirementCore"])
+        .library(name: "RetirementCore", targets: ["RetirementCore"]),
+        .executable(name: "RetirementCheck", targets: ["RetirementCheck"])
     ],
     dependencies: [
         .package(url: "https://github.com/weichsel/ZIPFoundation.git", exact: "0.9.19")
@@ -15,6 +16,10 @@ let package = Package(
         .target(
             name: "RetirementCore",
             dependencies: [.product(name: "ZIPFoundation", package: "ZIPFoundation")]
+        ),
+        .executableTarget(
+            name: "RetirementCheck",
+            dependencies: ["RetirementCore"]
         ),
         .testTarget(
             name: "RetirementCoreTests",

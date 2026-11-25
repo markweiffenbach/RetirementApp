@@ -9,24 +9,27 @@ struct AnalysisView: View {
         NavigationStack {
             List {
                 Section {
-                    NavigationLink { RetirementFinderView() } label: {
+                    if store.document?.hasMonteCarlo == true {
+                        NavigationLink { MonteCarloReportView() } label: {
+                            AnalysisLink(title: "Monte Carlo", subtitle: "Wie sicher reicht das Depot bei schwankenden Renditen?",
+                                         icon: "dice.fill")
+                        }
+                    }
+                    NavigationLink { WorkStopFinderView() } label: {
                         AnalysisLink(title: "Frühestes Arbeitsende", subtitle: "Welches Jahr ist machbar?",
                                      icon: "calendar.badge.clock")
                     }
                     NavigationLink { PensionChoiceView() } label: {
-                        AnalysisLink(title: "Rente mit 63 oder 67?", subtitle: "Alle vier Kombinationen im Vergleich",
+                        AnalysisLink(title: "Rente mit 63 oder 67?", subtitle: "Alle Kombinationen im Vergleich",
                                      icon: "person.2.fill")
                     }
                     NavigationLink { StressTestView() } label: {
                         AnalysisLink(title: "Stresstest Börsencrash", subtitle: "Was passiert bei einem Crash?",
                                      icon: "chart.line.downtrend.xyaxis")
                     }
-                    NavigationLink { MonteCarloView() } label: {
-                        AnalysisLink(title: "Monte-Carlo-Simulation", subtitle: "Erfolgswahrscheinlichkeit bei schwankenden Renditen",
-                                     icon: "dice.fill")
-                    }
                 } footer: {
-                    Text("Alle Analysen gehen vom Szenario im Reiter „Was wäre wenn“ aus.")
+                    Text(store.hasChanges ? "Alle Analysen rechnen mit deinen Änderungen aus „Was wäre wenn“."
+                                          : "Alle Analysen rechnen mit den Werten aus deiner Datei.")
                 }
 
                 Section("Gespeicherte Szenarien") {
@@ -35,7 +38,22 @@ struct AnalysisView: View {
                             .foregroundStyle(.secondary)
                     }
                     ForEach(store.savedScenarios) { saved in
-                        SavedScenarioRow(saved: saved)
+                        Button {
+                            store.load(saved)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(saved.name).font(.headline)
+                                Text(verbatim: saved.changes.map { "\($0.label): \($0.value.displayText)" }
+                                    .joined(separator: " · "))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(3)
+                                Text("Tippen zum Laden – dann unter „Was wäre wenn“ ansehen")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tint)
+                            }
+                        }
+                        .foregroundStyle(.primary)
                     }
                     .onDelete { offsets in store.savedScenarios.remove(atOffsets: offsets) }
                 }
@@ -62,85 +80,94 @@ private struct AnalysisLink: View {
     }
 }
 
-private struct SavedScenarioRow: View {
+// MARK: - Monte Carlo
+
+struct MonteCarloReportView: View {
     @Environment(PlanStore.self) private var store
-    let saved: SavedScenario
 
     var body: some View {
-        let result = store.run(saved.scenario)
-        Button {
-            store.scenario = saved.scenario
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(saved.name).font(.headline)
-                    Spacer()
-                    if let result {
-                        Image(systemName: result.isFeasible ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                            .foregroundStyle(result.isFeasible ? Color.green : Color.red)
+        ScrollView {
+            if let current = store.current {
+                VStack(alignment: .leading, spacing: 16) {
+                    if store.isCalculating {
+                        ProgressView("Rechnet …").frame(maxWidth: .infinity)
                     }
+                    if store.hasChanges {
+                        Label("Mit deinen Änderungen aus „Was wäre wenn“", systemImage: "slider.horizontal.3")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
+                    ReportView(blocks: current.monteCarlo,
+                               subtitle: store.hasChanges ? "mit deinen Änderungen" : "berechnet aus deiner Datei",
+                               showTitle: true)
                 }
-                Text(verbatim: "Arbeitsende \(Fmt.year(saved.scenario.workStopYear)) · Rendite \(Fmt.percent(saved.scenario.nominalReturn)) · Bedarf \(Fmt.euro(saved.scenario.monthlyNeed))/Monat")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if let result {
-                    Text(verbatim: "Depot am Ende: \(Fmt.compact(result.endCapital)) (heutige €) – Tippen zum Laden")
-                        .font(.caption)
-                }
+                .padding()
             }
         }
-        .foregroundStyle(.primary)
+        .navigationTitle("Monte Carlo")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 // MARK: - Frühestes Arbeitsende
 
-struct RetirementFinderView: View {
+struct WorkStopFinderView: View {
     @Environment(PlanStore.self) private var store
+    @State private var candidates: [PlanAnalyses.WorkStopCandidate]?
 
     var body: some View {
-        let candidates = store.inputs.flatMap { inputs in
-            store.scenario.map { RetirementFinder.candidates(inputs, scenario: $0) }
-        } ?? []
-        let earliest = candidates.first { $0.feasible }
-
         List {
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Frühestes machbares Arbeitsende").font(.caption).foregroundStyle(.secondary)
-                    Text(verbatim: earliest.map { Fmt.year($0.year) } ?? "keines im Suchbereich")
-                        .font(.largeTitle.bold())
-                    Text("„Machbar“ heißt: Das Depot wird bis zum Modellende nie negativ.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            if let candidates {
+                let earliest = candidates.first { $0.metrics.reachesTarget }
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Frühestes machbares Arbeitsende").font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: earliest.map { String($0.year) } ?? "keines im Suchbereich")
+                            .font(.largeTitle.bold())
+                        Text(verbatim: "„Machbar“ heißt: Das Depot wird bis zum Zieljahr \(candidates.first?.metrics.targetYear.map(String.init) ?? "") nie leer (feste Rendite).")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Chart(candidates) { candidate in
+                        BarMark(x: .value("Arbeitsende", candidate.year),
+                                y: .value("Depot im Zieljahr", max(0, candidate.metrics.depotAtTarget ?? 0)))
+                            .foregroundStyle(candidate.metrics.reachesTarget ? Color.green : Color.red.opacity(0.6))
+                    }
+                    .yearAxis()
+                    .euroAxis()
+                    .frame(height: 220)
                 }
-                Chart(candidates) { candidate in
-                    BarMark(x: .value("Arbeitsende", candidate.year),
-                            y: .value("Depot am Ende", max(0, candidate.endCapital)))
-                        .foregroundStyle(candidate.feasible ? Color.green : Color.red.opacity(0.6))
-                }
-                .yearAxis()
-                .euroAxis()
-                .frame(height: 220)
-            }
-            Section("Je Arbeitsende-Jahr (heutige €)") {
-                ForEach(candidates) { candidate in
-                    HStack {
-                        Text(verbatim: Fmt.year(candidate.year)).monospacedDigit().fontWeight(.semibold)
-                        Image(systemName: candidate.feasible ? "checkmark.circle.fill" : "xmark.circle")
-                            .foregroundStyle(candidate.feasible ? Color.green : Color.red)
-                        Spacer()
-                        VStack(alignment: .trailing) {
-                            Text(verbatim: "Ende: \(Fmt.compact(candidate.endCapital))").font(.subheadline)
-                            if let year = candidate.depletionYear {
-                                Text(verbatim: "aufgebraucht \(Fmt.year(year))").font(.caption).foregroundStyle(.red)
+                Section("Je Arbeitsende-Jahr (heutige €)") {
+                    ForEach(candidates) { candidate in
+                        HStack {
+                            Text(verbatim: String(candidate.year)).monospacedDigit().fontWeight(.semibold)
+                            Image(systemName: candidate.metrics.reachesTarget ? "checkmark.circle.fill" : "xmark.circle")
+                                .foregroundStyle(candidate.metrics.reachesTarget ? Color.green : Color.red)
+                            Spacer()
+                            VStack(alignment: .trailing) {
+                                Text(verbatim: "Zieljahr: \(Fmt.compact(candidate.metrics.depotAtTarget ?? 0))")
+                                    .font(.subheadline)
+                                if let year = candidate.metrics.depletionYear, !candidate.metrics.reachesTarget {
+                                    Text(verbatim: "leer ab \(year)").font(.caption).foregroundStyle(.red)
+                                }
                             }
                         }
                     }
                 }
+            } else {
+                HStack {
+                    ProgressView()
+                    Text("Rechnet alle Jahre durch …").foregroundStyle(.secondary)
+                }
             }
         }
         .navigationTitle("Frühestes Arbeitsende")
+        .task(id: store.revision) {
+            candidates = nil
+            candidates = await store.analyze { document, overrides in
+                PlanAnalyses.workStopCandidates(document.workbook, overrides: overrides)
+            }
+        }
     }
 }
 
@@ -148,38 +175,62 @@ struct RetirementFinderView: View {
 
 struct PensionChoiceView: View {
     @Environment(PlanStore.self) private var store
+    @State private var outcomes: [PlanAnalyses.ChoiceOutcome]?
 
     var body: some View {
-        let outcomes = store.inputs.flatMap { inputs in
-            store.scenario.map { PensionChoiceComparison.outcomes(inputs, scenario: $0) }
-        } ?? []
-        let best = outcomes.max { $0.endCapital < $1.endCapital }
-
         List {
-            Section {
-                Chart(outcomes) { outcome in
-                    BarMark(x: .value("Kombination", label(outcome)), y: .value("Depot am Ende", outcome.endCapital))
-                        .foregroundStyle(outcome.id == best?.id ? Color.green : Color.accentColor)
+            if let outcomes {
+                if outcomes.isEmpty {
+                    Text("In der Datei wurde keine Auswahl zum Rentenbeginn gefunden.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    let best = outcomes.max { ($0.metrics.depotAtTarget ?? 0) < ($1.metrics.depotAtTarget ?? 0) }
+                    Section {
+                        Chart(outcomes) { outcome in
+                            BarMark(x: .value("Kombination", shortLabel(outcome)),
+                                    y: .value("Depot im Zieljahr", outcome.metrics.depotAtTarget ?? 0))
+                                .foregroundStyle(outcome.id == best?.id ? Color.green : Color.accentColor)
+                        }
+                        .euroAxis()
+                        .frame(height: 220)
+                    } footer: {
+                        Text("Depot im Zieljahr in heutigen €, feste Rendite. Gerechnet mit denselben Formeln wie in deiner Datei.")
+                    }
+                    ForEach(outcomes) { outcome in
+                        Section(shortLabel(outcome)) {
+                            ForEach(outcome.choices, id: \.0) { choice in
+                                LabeledContent(choice.0, value: choice.1)
+                                    .font(.caption)
+                            }
+                            LabeledContent("Depot im Zieljahr", value: Fmt.compact(outcome.metrics.depotAtTarget ?? 0))
+                            LabeledContent("Niedrigster Stand ab Arbeitsende",
+                                           value: Fmt.compact(outcome.metrics.minimumAfterWorkStop ?? 0))
+                            LabeledContent("Reicht bis zum Zieljahr", value: outcome.metrics.reachesTarget ? "Ja" : "Nein")
+                        }
+                    }
                 }
-                .euroAxis()
-                .frame(height: 220)
-            } footer: {
-                Text("Depot am Modellende in heutigen €. Die App berechnet je Kombination Rentenhöhe, Steuern, PKV-Zuschuss und Zeitwertkonto-Punkte neu.")
-            }
-            ForEach(outcomes) { outcome in
-                Section(label(outcome)) {
-                    LabeledContent("Depot am Ende", value: Fmt.compact(outcome.endCapital))
-                    LabeledContent("Tiefster Stand Brückenphase", value: Fmt.compact(outcome.minimumBridgeCapital))
-                    LabeledContent("Netto-Renten (voll) / Monat", value: Fmt.euro(outcome.monthlyNetPensionAtFullRetirement))
-                    LabeledContent("Machbar", value: outcome.feasible ? "Ja" : "Nein")
+            } else {
+                HStack {
+                    ProgressView()
+                    Text("Rechnet …").foregroundStyle(.secondary)
                 }
             }
         }
         .navigationTitle("63 oder 67?")
+        .task(id: store.revision) {
+            outcomes = nil
+            outcomes = await store.analyze { document, overrides in
+                PlanAnalyses.pensionCombinations(document.workbook, items: document.inputs, overrides: overrides)
+            }
+        }
     }
 
-    private func label(_ outcome: PensionChoiceOutcome) -> String {
-        "\(store.personA) \(outcome.personA67 ? "67" : "63") · \(store.personB) \(outcome.personB67 ? "67" : "63")"
+    private func shortLabel(_ outcome: PlanAnalyses.ChoiceOutcome) -> String {
+        outcome.choices.map { label, option in
+            let person = store.persons.first { label.contains($0) } ?? label
+            return "\(person) \(option.prefix(2))"
+        }
+        .joined(separator: " · ")
     }
 }
 
@@ -190,143 +241,69 @@ struct StressTestView: View {
     @State private var startYear: Int?
     @State private var duration = 3
     @State private var crashReturn = -0.15
+    @State private var result: PlanAnalyses.StressResult?
+
+    private var trigger: String { "\(store.revision)-\(startYear ?? 0)-\(duration)-\(crashReturn)" }
 
     var body: some View {
-        Group {
-            if let inputs = store.inputs, let scenario = store.scenario {
-                content(inputs: inputs, scenario: scenario)
-            }
-        }
-        .navigationTitle("Stresstest")
-    }
-
-    @ViewBuilder
-    private func content(inputs: ModelInputs, scenario: Scenario) -> some View {
-        let year = startYear ?? scenario.workStopYear
-        let base = Simulator.run(inputs, scenario: scenario)
-        let crash = Simulator.run(inputs, scenario: stressed(scenario, year: year))
-
+        let workStop = store.current?.metrics.workStopYear ?? Calendar.current.component(.year, from: Date())
+        let year = startYear ?? workStop
+        let firstYear = store.base?.years?.rows.first?.year ?? workStop - 10
+        let lastYear = store.base?.years?.rows.last?.year ?? workStop + 40
         Form {
             Section {
-                ChartCard(model: ChartFactory.comparison(title: "Depotverlauf mit und ohne Crash (real, €)", [
-                    (name: "Mit Crash", color: "C00000", dash: .solid, result: crash),
-                    (name: "Ohne Crash", color: "2E75B6", dash: .dashed, result: base)
-                ]), subtitle: "live berechnet")
-                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
-                .listRowBackground(Color.clear)
-                LabeledContent("Depot am Ende mit Crash", value: Fmt.compact(crash.endCapital))
-                LabeledContent("Depot am Ende ohne Crash", value: Fmt.compact(base.endCapital))
-                LabeledContent("Ergebnis", value: crash.isFeasible ? "Plan trägt weiterhin"
-                                                   : "Depot leer ab \(crash.depletionYear.map(Fmt.year) ?? "")")
+                if let result {
+                    ChartCard(model: comparisonChart(result), subtitle: "feste Rendite, in den Crash-Jahren \(Fmt.percent(crashReturn, digits: 0)) real")
+                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                        .listRowBackground(Color.clear)
+                    LabeledContent("Depot im Zieljahr mit Crash", value: Fmt.compact(result.stressed.depotAtTarget ?? 0))
+                    LabeledContent("Depot im Zieljahr ohne Crash", value: Fmt.compact(result.base.depotAtTarget ?? 0))
+                    LabeledContent("Ergebnis", value: result.stressed.reachesTarget ? "Plan trägt weiterhin"
+                                   : "Depot leer ab \(result.stressed.depletionYear.map(String.init) ?? "–")")
+                } else {
+                    ProgressView()
+                }
             }
             Section("Crash einstellen") {
-                Stepper(value: Binding(get: { year }, set: { startYear = $0 }),
-                        in: inputs.startYear...inputs.endYear) {
-                    LabeledContent("Crash-Beginn", value: Fmt.year(year))
+                Stepper(value: Binding(get: { year }, set: { startYear = $0 }), in: firstYear...lastYear) {
+                    LabeledContent("Crash-Beginn", value: String(year))
                 }
                 Stepper(value: $duration, in: 1...10) {
                     LabeledContent("Dauer", value: "\(duration) Jahre")
                 }
-                PercentSlider(title: "Rendite je Crash-Jahr", value: $crashReturn, range: -0.5...0)
+                VStack(alignment: .leading) {
+                    LabeledContent("Reale Rendite je Crash-Jahr", value: Fmt.percent(crashReturn, digits: 1))
+                    Slider(value: $crashReturn, in: -0.5...0, step: 0.01)
+                }
             }
             Section("Schnellauswahl") {
-                Button("Crash direkt bei Arbeitsende") { startYear = scenario.workStopYear }
-                Button("Crash 5 Jahre vor Arbeitsende") { startYear = scenario.workStopYear - 5 }
-                Button("Crash im späten Ruhestand (\(Fmt.year(min(inputs.endYear - 10, scenario.workStopYear + 25))))") {
-                    startYear = min(inputs.endYear - 10, scenario.workStopYear + 25)
-                }
+                Button("Crash direkt bei Arbeitsende") { startYear = workStop }
+                Button("Crash 5 Jahre vor Arbeitsende") { startYear = workStop - 5 }
+                Button("Crash 10 Jahre nach Arbeitsende") { startYear = workStop + 10 }
             }
         }
-    }
-}
-
-extension StressTestView {
-    private func stressed(_ scenario: Scenario, year: Int) -> Scenario {
-        var copy = scenario
-        copy.stress = StressTest(startYear: year, duration: duration, crashReturn: crashReturn)
-        return copy
-    }
-}
-
-// MARK: - Monte Carlo
-
-struct MonteCarloView: View {
-    @Environment(PlanStore.self) private var store
-    @State private var volatility = 0.15
-    @State private var runs = 1000
-    @State private var result: MonteCarloResult?
-    @State private var isRunning = false
-
-    var body: some View {
-        Form {
-            Section {
-                PercentSlider(title: "Schwankung (Volatilität) p.a.", value: $volatility, range: 0.05...0.30)
-                Picker("Anzahl Läufe", selection: $runs) {
-                    Text("500").tag(500)
-                    Text("1.000").tag(1000)
-                    Text("5.000").tag(5000)
-                }
-                .pickerStyle(.segmented)
-                Button {
-                    Task { await calculate() }
-                } label: {
-                    if isRunning { ProgressView() } else { Text("Simulation starten") }
-                }
-                .disabled(isRunning)
-            } footer: {
-                Text("Jede Jahresrendite wird zufällig um die erwartete Rendite gezogen (lognormal). Ein globales Aktien-ETF-Portfolio hatte historisch etwa 15–18 % Schwankung.")
+        .navigationTitle("Stresstest")
+        .task(id: trigger) {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if Task.isCancelled { return }
+            let start = year, length = duration, crash = crashReturn
+            let outcome = await store.analyze { document, overrides in
+                PlanAnalyses.stressTest(document.workbook, overrides: overrides, startYear: start, years: length,
+                                        crashReturn: crash)
             }
-
-            if let result {
-                Section("Ergebnis") {
-                    VStack(alignment: .leading) {
-                        Text("Erfolgswahrscheinlichkeit").font(.caption).foregroundStyle(.secondary)
-                        Text(verbatim: Fmt.percent(result.successRate, digits: 0))
-                            .font(.largeTitle.bold())
-                            .foregroundStyle(result.successRate >= 0.9 ? Color.green : result.successRate >= 0.75 ? Color.orange : Color.red)
-                        Text(verbatim: "In \(Fmt.percent(result.successRate, digits: 0)) der \(result.runs) Läufe reicht das Depot bis zum Modellende.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Chart(result.bands) { band in
-                        AreaMark(x: .value("Jahr", band.year), yStart: .value("P10", band.p10), yEnd: .value("P90", band.p90))
-                            .foregroundStyle(Color.accentColor.opacity(0.15))
-                        AreaMark(x: .value("Jahr", band.year), yStart: .value("P25", band.p25), yEnd: .value("P75", band.p75))
-                            .foregroundStyle(Color.accentColor.opacity(0.3))
-                        LineMark(x: .value("Jahr", band.year), y: .value("Median", band.p50))
-                            .foregroundStyle(Color.accentColor)
-                    }
-                    .yearAxis()
-                    .euroAxis()
-                    .frame(height: 240)
-                    Text("Dunkles Band: mittlere 50 % der Läufe · helles Band: 10–90 % · Linie: Median (heutige €)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    LabeledContent("Median Depot am Ende", value: Fmt.compact(result.medianEndCapital))
-                    LabeledContent("Ungünstige 10 % am Ende", value: Fmt.compact(result.p10EndCapital))
-                }
-                if !result.depletionYears.isEmpty {
-                    Section("Wann wird es in den gescheiterten Läufen knapp?") {
-                        let first = result.depletionYears.keys.min() ?? 0
-                        let mostCommon = result.depletionYears.max { $0.value < $1.value }?.key ?? 0
-                        LabeledContent("Frühestes Aufbrauchen", value: Fmt.year(first))
-                        LabeledContent("Häufigstes Jahr", value: Fmt.year(mostCommon))
-                    }
-                }
-            }
+            if !Task.isCancelled { result = outcome ?? nil }
         }
-        .navigationTitle("Monte Carlo")
-        .onChange(of: store.scenario) { _, _ in result = nil }
     }
 
-    private func calculate() async {
-        guard let inputs = store.inputs, let scenario = store.scenario else { return }
-        isRunning = true
-        let volatility = volatility
-        let runs = runs
-        result = await Task.detached(priority: .userInitiated) {
-            MonteCarlo.run(inputs, scenario: scenario, volatility: volatility, runs: runs)
-        }.value
-        isRunning = false
+    private func comparisonChart(_ result: PlanAnalyses.StressResult) -> ChartModel {
+        let years = result.base.depotByYear.keys.sorted()
+        return ChartModel(id: "stress", title: "Depot mit und ohne Crash (heutige €)", stackedBars: false,
+                          categories: years.map(String.init),
+                          series: [
+                              ChartSeries(id: "crash", name: "Mit Crash", kind: .line, colorHex: "C00000", lineWidth: 2.5,
+                                          values: years.map { result.stressed.depotByYear[$0] }),
+                              ChartSeries(id: "base", name: "Ohne Crash", kind: .line, colorHex: "2E75B6", lineWidth: 2,
+                                          dash: .dashed, values: years.map { result.base.depotByYear[$0] })
+                          ])
     }
 }

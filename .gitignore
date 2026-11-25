@@ -26,3 +26,6 @@ build/
 
 # Wird von XcodeGen erzeugt
 App/Info.plist
+
+# SwiftPM-Auflösung (wird lokal erzeugt)
+Packages/RetirementCore/Package.resolved

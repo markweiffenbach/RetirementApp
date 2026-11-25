@@ -13,41 +13,37 @@ auf dem iPhone importiert und verlässt das Gerät nie.
 
 | Reiter | Inhalt |
 | --- | --- |
-| **Übersicht** | Ampel „Plan trägt?“, Kennzahlen, **alle Diagramme aus deinem Excel-Dashboard** (z. B. „Wie wird der Bedarf gedeckt?“) originalgetreu nachgezeichnet, Zeitstrahl aller Ereignisse |
-| **Was wäre wenn** | Regler für Arbeitsende, Rente mit 63/67 je Person, Rendite, Inflation, Bedarf, Sparrate und Depotwert. Alles wird live neu berechnet und mit der Excel-Basis verglichen. Szenarien lassen sich speichern. |
-| **Analysen** | Frühestes machbares Arbeitsende (wie Blatt *RetirementFinder*), alle 4 Kombinationen 63/67, Stresstest Börsencrash (wie *Szenario-Vergleich*), Monte-Carlo-Simulation mit Erfolgswahrscheinlichkeit und Bandbreiten, gespeicherte Szenarien |
-| **Jahre** | Jahr-für-Jahr-Tabelle mit Detailansicht (Einnahmen, Bedarf inkl. PKV, Entnahmen, Abgeltungsteuer, Gewinnanteil) |
-| **Daten** | Renten-Bausteine, Updates-Log, alle Eingaben mit Hinweisen, Abgleich App ↔ Excel, neue Version importieren, alles löschen |
-
-Alle Beträge lassen sich in **heutigen €** (real) oder **nominal** anzeigen.
+| **Übersicht** | Ampel „Plan trägt?“ und dein **Dashboard-Blatt** mit Kennzahl-Kacheln, wichtigsten Erkenntnissen und Diagrammen – live berechnet |
+| **Was wäre wenn** | **Alle Eingaben aus dem Blatt „Eingaben“** zum Ändern (Auswahllisten, Prozent, Jahre, Beträge). Alles wird sofort mit den Formeln deiner Datei neu berechnet und mit dem Stand der Datei verglichen. Szenarien lassen sich speichern. |
+| **Analysen** | Dein **Monte-Carlo-Blatt** (1.000 Renditepfade, neu gerechnet), frühestes machbares Arbeitsende, alle Kombinationen Rente mit 63/67, Stresstest Börsencrash, gespeicherte Szenarien |
+| **Jahre** | Jahr-für-Jahr-Tabelle aus dem Blatt „Simulation“ mit allen Spalten |
+| **Daten** | Abgleich App ↔ Datei, Updates-Log, Anleitung, Change-Log, neue Version importieren, alles löschen |
 
 ### Diagramme
 
-Die App liest die Diagramme direkt aus der Excel-Datei (Titel, Achsen, Farben, Strichart, gestapelte
-Balken, zweite y-Achse) und zeichnet sie mit den dort gespeicherten Werten nach – in der Reihenfolge
-wie auf dem Blatt. Neue Diagramme in Excel erscheinen nach dem nächsten Import automatisch in der App.
-Antippen und Ziehen zeigt die Werte eines Jahres; der Pfeil oben rechts öffnet das Diagramm im Vollbild
-(auch quer). Die Live-Grafiken unter „Was wäre wenn“ verwenden denselben Aufbau.
+Die App liest die Diagramme direkt aus der Datei (Titel, Achsen, Farben, Strichart, gestapelte Balken,
+zweite y-Achse) und zeichnet sie mit den selbst berechneten Werten nach – an der Stelle, an der sie auf
+dem Blatt stehen. Antippen und Ziehen zeigt die Werte eines Jahres; der Pfeil oben rechts öffnet das
+Diagramm im Vollbild (auch quer). Unter „Was wäre wenn“ zeigen die Diagramme die Werte mit deinen Änderungen.
 
 ### Wie die App rechnet
 
-Der Rechenkern (`Packages/RetirementCore`) bildet das Blatt **„Simulation (real)“** samt der
-szenarioabhängigen Formeln aus **„Assumptions“** nach. Dazu gehören Entgeltpunkte, Zugangsfaktor,
-Zeitwertkonto-Freistellung bzw. Störfall, AZK-Rentenpunkte, Betriebsrenten-Interpolation,
-beitragsfreie Riester-/Rürup-Verträge, Besteuerungsanteil, PKV inkl. Zuschuss und Altersentlastung,
-die Steuer auf die Direktversicherung nach §32a EStG (Splitting) sowie die Abgeltungsteuer mit
-Teilfreistellung, Sparerpauschbetrag und real abschmelzendem Einstand.
+Die App enthält **keinen nachgebauten Rechenweg** mehr. Sie liest beim Import **alle Formeln** der
+Datei und rechnet sie selbst aus – mit einem eigenen Formel-Rechenkern (`Packages/RetirementCore`), der
+die in der Datei verwendeten Funktionen beherrscht (z. B. `WENN`, `LET`, `SUMMENPRODUKT`, `MINWENNS`,
+`INDEX`/`VERGLEICH`, `QUANTIL`, `TEXT`, Matrixformeln). Unter „Was wäre wenn“ ersetzt die App einzelne
+Eingabezellen und rechnet alles Abhängige neu – genau wie Google Sheets, wenn man dort einen Wert ändert.
 
-Die Werte liest die App über die **benannten Zellen** der Excel-Datei (z. B. `RealReturn`, `InitialCapital`).
-Zeilen umzusortieren oder neue Einträge im Updates-Log sind also kein Problem.
+Daraus folgt: **Änderungen am Modell in Google Sheets kommen nach dem nächsten Import automatisch in
+der App an** – neue Spalten, neue Eingaben, neue Kennzahlen im Dashboard, neue Diagramme.
 
-Beim Import vergleicht die App ihr eigenes Ergebnis mit dem in Excel gespeicherten Endkapital jedes Jahres
-(Reiter *Daten → „Rechnung stimmt mit Excel überein“*). Mit der aktuellen Datei liegt die Abweichung
-unter 0,01 €.
+Beim Import rechnet die App jede Formelzelle nach und vergleicht das Ergebnis mit dem Wert, den Google
+Sheets gespeichert hat (Reiter *Daten → „App rechnet genau wie die Datei“*). Mit der aktuellen Datei
+stimmen alle rund 122.000 Formelzellen überein. Nutzt eine künftige Version eine Funktion, die die App
+noch nicht kennt, zeigt dieser Abgleich genau an, welche Zellen betroffen sind.
 
-> Hinweis: Die Excel-Nebenblätter „Sim … 67 kein Abschlag“ tauschen nur Rentenhöhe und Startjahr aus.
-> Die App berechnet bei einem Szenarienwechsel zusätzlich Netto-Faktor, PKV-Zuschuss und
-> Direktversicherungs-Steuer neu und ist dort deshalb etwas genauer als Excel.
+Für Entwickler: `swift run -c release RetirementCheck <datei.xlsx> --details` macht denselben Abgleich
+lokal am Mac (die Ausgabe bleibt auf dem Rechner).
 
 ## Datenschutz & Sicherheit
 
@@ -161,7 +157,13 @@ Tests lokal ausführen: `cd Packages/RetirementCore && swift test`
 
 ## Erwartete Struktur der Excel-Datei
 
-Die App erwartet das bestehende Modell. Personen und Parameter erkennt sie automatisch an den
-benannten Zellen (z. B. `…AZKPoints_63`, `…Statutory_63`, `PensionStart…_63`). Fehlt beim Import ein
-benötigter Name, zeigt die App genau an, welcher es ist. Optional genutzte Blätter: **Eingaben**
-(Anzeige der Annahmen), **Updates-Log** (Verlauf) und **Simulation (real)** (Abgleich).
+Die App liest jede .xlsx-Datei. Besonders nutzt sie diese Blätter, wenn es sie gibt:
+
+| Blatt | Verwendung |
+| --- | --- |
+| **Eingaben** | Spalte B Beschriftung, C Wert, D Einheit, E Hinweis; Abschnittsnamen in Spalte A. Auswahllisten (Datenüberprüfung) werden zu Auswahlfeldern. |
+| **Dashboard**, **Monte Carlo** | werden als Seiten dargestellt: Überschriften, Kachelreihen (Beschriftung / Wert / Erläuterung), Aufzählungen „▸ …“, Tabellen und Diagramme |
+| **Simulation** | Jahr-für-Jahr-Tabelle (Kopfzeile mit „Jahr“) |
+| **Updates-Log**, **Anleitung**, **Change-Log** | zum Nachlesen im Reiter „Daten“ |
+
+Benannte Bereiche wie `WorkStopYear`, `ZielJahr`, `EndYear` und `RealReturn` nutzen die Analysen.

@@ -9,44 +9,52 @@ struct DataView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let plan = store.plan {
+                if let document = store.document {
                     Section("Datei") {
-                        LabeledContent("Importiert am", value: Fmt.date(plan.importedAt))
-                        LabeledContent("Personen", value: "\(plan.personA) & \(plan.personB)")
-                        if let validation = store.validation {
-                            ValidationRow(report: validation)
+                        LabeledContent("Importiert am", value: Fmt.date(document.workbook.importedAt))
+                        LabeledContent("Tabellenblätter", value: "\(document.workbook.sheets.count)")
+                        LabeledContent("Eingaben", value: "\(document.inputs.filter(\.isEditable).count)")
+                        if let consistency = store.consistency {
+                            NavigationLink {
+                                ConsistencyView(report: consistency)
+                            } label: {
+                                ConsistencyRow(report: consistency)
+                            }
+                        } else {
+                            HStack {
+                                ProgressView()
+                                Text("Abgleich mit der Datei läuft …").font(.subheadline).foregroundStyle(.secondary)
+                            }
                         }
                         Button {
                             showImporter = true
                         } label: {
                             Label("Neue Version importieren", systemImage: "arrow.down.doc")
                         }
+                        if store.isLoading {
+                            ProgressView("Datei wird gelesen …")
+                        }
                         if let error = store.errorMessage {
                             Text(error).font(.footnote).foregroundStyle(.red)
                         }
                     }
 
-                    if let result = store.baseResult, let inputs = store.inputs {
-                        Section("Renten-Bausteine (Excel-Szenario, heutige €/Monat)") {
-                            ForEach(result.derived.components(inputs: inputs)) { component in
-                                PensionComponentRow(component: component)
-                            }
-                            LabeledContent("Entgeltpunkte \(plan.personA)", value: Fmt.number(result.derived.pointsA, digits: 2))
-                            LabeledContent("Entgeltpunkte \(plan.personB)", value: Fmt.number(result.derived.pointsB, digits: 2))
-                            LabeledContent("Zeitwertkonto bei Arbeitsende", value: Fmt.euro(result.derived.azkGrossTotal))
-                            LabeledContent("Direktversicherung netto", value: Fmt.euro(result.derived.lumpNet))
-                        }
-                    }
-
                     Section {
-                        NavigationLink("Updates-Log (\(plan.updatesLog.count) Einträge)") {
-                            UpdatesLogView(entries: plan.updatesLog)
+                        NavigationLink("Updates-Log (\(store.logEntries.count) Einträge)") {
+                            UpdatesLogView(entries: store.logEntries)
                         }
-                        NavigationLink("Eingaben (\(plan.inputs.count) Annahmen)") {
-                            InputsView(items: plan.inputs)
+                        if !store.guide.isEmpty {
+                            NavigationLink("Anleitung") {
+                                TextSheetView(title: "Anleitung", paragraphs: store.guide)
+                            }
+                        }
+                        if !store.changeLog.isEmpty {
+                            NavigationLink("Change-Log") {
+                                TextSheetView(title: "Change-Log", paragraphs: store.changeLog)
+                            }
                         }
                     } footer: {
-                        Text("Nur zur Ansicht. Änderungen bitte weiterhin in Excel vornehmen und die Datei neu importieren.")
+                        Text("Die App rechnet mit den Formeln deiner Datei. Dauerhafte Änderungen bitte in Google Sheets bzw. Excel vornehmen und die Datei neu importieren – Änderungen unter „Was wäre wenn“ bleiben dabei erhalten.")
                     }
                 }
 
@@ -70,41 +78,67 @@ struct DataView: View {
             .confirmationDialog("Alle Daten löschen?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Löschen", role: .destructive) { store.deleteAllData() }
             } message: {
-                Text("Die importierte Excel-Kopie und gespeicherte Szenarien werden entfernt. Die Originaldatei bleibt unberührt.")
+                Text("Die importierte Kopie und gespeicherte Szenarien werden entfernt. Die Originaldatei bleibt unberührt.")
             }
         }
         .workbookImporter(isPresented: $showImporter)
     }
 }
 
-private struct ValidationRow: View {
-    let report: ValidationReport
+private struct ConsistencyRow: View {
+    let report: ConsistencyReport
 
     var body: some View {
         HStack(alignment: .top) {
             Image(systemName: report.matches ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(report.matches ? Color.green : Color.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text(report.matches ? "Rechnung stimmt mit Excel überein" : "Abweichung zu Excel")
+                Text(report.matches ? "App rechnet genau wie die Datei" : "Abweichungen zur Datei")
                     .font(.subheadline.weight(.semibold))
-                if report.comparedYears == 0 {
-                    Text("Blatt „Simulation (real)“ nicht gefunden – kein Abgleich möglich.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text(verbatim: "\(report.comparedYears) Jahre verglichen, größte Abweichung \(Fmt.euro(report.maxAbsoluteDeviation))\(report.worstYear.map { " (\(Fmt.year($0)))" } ?? "")")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if !report.matches {
-                        Text("Bitte die Datei in Excel öffnen, neu berechnen lassen und speichern. Bleibt die Abweichung, hat sich die Struktur des Modells geändert.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+                Text(verbatim: report.matches
+                     ? "Alle \(report.checkedCells.formatted(.number.locale(Fmt.locale))) Formeln nachgerechnet – identisch."
+                     : "\(report.mismatches.count) von \(report.checkedCells.formatted(.number.locale(Fmt.locale))) Formeln weichen ab.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
 }
 
+struct ConsistencyView: View {
+    let report: ConsistencyReport
+
+    var body: some View {
+        List {
+            Section {
+                Text(verbatim: report.summary)
+                Text("Die App liest alle Formeln aus der Datei und rechnet sie selbst nach. Hier wird jedes Ergebnis mit dem Wert verglichen, den Google Sheets bzw. Excel in der Datei gespeichert hat.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if !report.mismatches.isEmpty {
+                Section {
+                    ForEach(report.mismatches.prefix(200), id: \.self) { mismatch in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: "\(mismatch.sheetName)!\(mismatch.address)").font(.subheadline.weight(.semibold))
+                            Text(verbatim: "App: \(mismatch.appText) · Datei: \(mismatch.fileText)").font(.caption)
+                            Text(verbatim: mismatch.formula).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                                .lineLimit(4)
+                        }
+                    }
+                } header: {
+                    Text("Abweichungen")
+                } footer: {
+                    Text("Meist hilft es, die Datei in Google Sheets bzw. Excel einmal neu berechnen zu lassen und erneut zu exportieren. Bleiben Abweichungen, nutzt die Datei vermutlich eine Funktion, die die App noch nicht kennt.")
+                }
+            }
+        }
+        .navigationTitle("Abgleich")
+    }
+}
+
 struct UpdatesLogView: View {
-    let entries: [UpdateLogEntry]
+    let entries: [LogEntry]
     @State private var onlyActive = true
 
     var body: some View {
@@ -115,10 +149,9 @@ struct UpdatesLogView: View {
                     HStack {
                         Text(entry.parameter).font(.subheadline.weight(.semibold))
                         Spacer()
-                        Text(verbatim: Fmt.number(entry.value, digits: entry.value.rounded() == entry.value ? 0 : 2))
-                            .monospacedDigit()
+                        Text(verbatim: entry.value).monospacedDigit()
                     }
-                    Text(verbatim: "\(Fmt.date(entry.date))\(entry.isActive ? " · aktiv" : " · alt")")
+                    Text(verbatim: "\(entry.date)\(entry.isActive ? " · aktiv" : "")")
                         .font(.caption)
                         .foregroundStyle(entry.isActive ? Color.green : Color.secondary)
                     if !entry.source.isEmpty {
@@ -134,56 +167,31 @@ struct UpdatesLogView: View {
     }
 }
 
-struct InputsView: View {
-    let items: [InputItem]
-    @State private var search = ""
-
-    private var grouped: [(String, [InputItem])] {
-        let filtered = items.filter {
-            search.isEmpty || $0.label.localizedCaseInsensitiveContains(search)
-                || $0.category.localizedCaseInsensitiveContains(search)
-        }
-        var order: [String] = []
-        var groups: [String: [InputItem]] = [:]
-        for item in filtered {
-            if groups[item.category] == nil { order.append(item.category) }
-            groups[item.category, default: []].append(item)
-        }
-        return order.map { ($0, groups[$0] ?? []) }
-    }
+struct TextSheetView: View {
+    let title: String
+    let paragraphs: [TextParagraph]
 
     var body: some View {
-        List {
-            ForEach(grouped, id: \.0) { category, items in
-                Section(category) {
-                    ForEach(items) { item in
-                        DisclosureGroup {
-                            Text(item.hint.isEmpty ? "Kein Hinweis hinterlegt." : item.hint)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } label: {
-                            HStack {
-                                Text(item.label).font(.subheadline)
-                                Spacer()
-                                Text(verbatim: format(item)).font(.subheadline.monospacedDigit())
-                            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(paragraphs) { paragraph in
+                    if paragraph.isTitle {
+                        Text(verbatim: paragraph.body).font(.title3.bold())
+                    } else if let heading = paragraph.heading {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: heading).font(.headline)
+                            Text(verbatim: paragraph.body).font(.subheadline)
                         }
+                    } else {
+                        Text(verbatim: paragraph.body).font(.subheadline)
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .textSelection(.enabled)
         }
-        .searchable(text: $search, prompt: "Annahme suchen")
-        .navigationTitle("Eingaben")
-    }
-
-    private func format(_ item: InputItem) -> String {
-        guard case .number(let value) = item.value else { return item.value.text }
-        let unit = item.unit.trimmingCharacters(in: .whitespaces)
-        if unit.hasPrefix("%") { return Fmt.percent(value, digits: 2) + (unit.count > 1 ? String(unit.dropFirst()) : "") }
-        if unit == "Jahr" { return String(Int(value)) }
-        if unit == "Datum" { return Fmt.date(XLSXWorkbook.date(fromSerial: value)) }
-        if unit.hasPrefix("€") { return Fmt.euro(value) + (unit.count > 1 ? String(unit.dropFirst()) : "") }
-        let digits = value.rounded() == value ? 0 : 4
-        return Fmt.number(value, digits: digits) + (unit.isEmpty || unit == "-" ? "" : " \(unit)")
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

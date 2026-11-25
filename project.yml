@@ -63,6 +63,7 @@ schemes:
       targets:
         Rentenplanung: all
     run:
-      config: Debug
+      # Release: der Formel-Rechenkern ist so ein Vielfaches schneller als im Debug-Modus
+      config: Release
     archive:
       config: Release
