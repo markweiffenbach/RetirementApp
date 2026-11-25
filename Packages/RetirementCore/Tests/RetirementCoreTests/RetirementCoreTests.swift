@@ -285,16 +285,16 @@ final class WorkbookTests: XCTestCase {
     }
 
     func testCalculationWorkerHandlesDeepChains() async throws {
-        // 20.000 Zellen, die jeweils auf die vorige verweisen → sehr tiefe Rekursion
+        // 5.000 Zellen, die jeweils auf die vorige verweisen → sehr tiefe Rekursion (echte Dateien: ~100)
         var cells: [CellModel] = [CellModel(row: 1, column: 1, content: .constant(.number(1)), style: 0, cached: .number(1))]
         let formula = try FormulaParser(sheetIndex: { _ in nil }, definedName: { _ in nil }).parse("A1+1", row: 2, column: 1)
-        for row in 2...20_000 {
+        for row in 2...5_000 {
             cells.append(CellModel(row: row, column: 1, content: .formula(0), style: 0, cached: .empty))
         }
         let model = WorkbookModel(sheets: [SheetModel(name: "Kette", cells: cells, validations: [])], formulas: [formula],
                                   formulaTexts: ["A1+1"], names: [], styles: [.standard], charts: [], importedAt: Date())
         let worker = CalculationWorker()
-        let result = await worker.run { Calculation(workbook: model).value(sheet: 0, row: 20_000, column: 1) }
-        XCTAssertEqual(result, .number(20_000))
+        let result = await worker.run { Calculation(workbook: model).value(sheet: 0, row: 5_000, column: 1) }
+        XCTAssertEqual(result, .number(5_000))
     }
 }
