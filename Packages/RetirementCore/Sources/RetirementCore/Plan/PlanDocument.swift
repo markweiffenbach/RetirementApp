@@ -37,6 +37,8 @@ public struct PlanSnapshot: Sendable {
     public let monteCarlo: [ReportBlock]
     public let years: YearTable?
     public let metrics: PlanMetrics
+    /// Zeitstrahl: Arbeitsende, Rentenbeginne, Einmalzahlungen, Zieljahr.
+    public let timeline: [TimelineEvent]
     /// Aktuelle Werte aller Eingabezellen.
     public let inputValues: [CellKey: Value]
     /// Rechenzeit in Sekunden.
@@ -95,8 +97,9 @@ public struct PlanDocument: Sendable {
             ? SheetReport.blocks(sheet: PlanDocument.monteCarloSheet, calculation: calculation) : []
         var values: [CellKey: Value] = [:]
         for item in inputs { values[item.key] = calculation.value(item.key) }
+        let timeline = table.map { PlanTimeline.events(table: $0, metrics: metrics, calculation: calculation) } ?? []
         return PlanSnapshot(dashboard: dashboard, monteCarlo: monteCarlo, years: table, metrics: metrics,
-                            inputValues: values, duration: Date().timeIntervalSince(start))
+                            timeline: timeline, inputValues: values, duration: Date().timeIntervalSince(start))
     }
 }
 

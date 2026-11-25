@@ -13,8 +13,18 @@ struct DashboardView: View {
                         if store.hasChanges {
                             ChangesBanner()
                         }
-                        ReportView(blocks: current.dashboard,
-                                   comparison: store.hasChanges ? base.dashboard.tileValues : [:],
+                        // Zeitstrahl vor den Hinweisen am Ende des Dashboards
+                        let split = current.dashboard.firstIndex { block in
+                            if case .section(let title) = block { return title.uppercased().contains("HINWEIS") }
+                            return false
+                        } ?? current.dashboard.count
+                        let comparison = store.hasChanges ? base.dashboard.tileValues : [:]
+                        ReportView(blocks: Array(current.dashboard[..<split]), comparison: comparison,
+                                   subtitle: chartSubtitle)
+                        if !current.timeline.isEmpty {
+                            TimelineCard(events: current.timeline)
+                        }
+                        ReportView(blocks: Array(current.dashboard[split...]), comparison: comparison,
                                    subtitle: chartSubtitle)
                     }
                     .padding()
@@ -29,6 +39,48 @@ struct DashboardView: View {
 
     private var chartSubtitle: String {
         store.hasChanges ? "mit deinen Eingaben" : "berechnet aus deiner Datei · Stand \(Fmt.date(store.importedAt ?? Date()))"
+    }
+}
+
+/// Zeitstrahl: Arbeitsende, Rentenbeginne, Einmalzahlungen, Zieljahr.
+struct TimelineCard: View {
+    let events: [TimelineEvent]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Zeitstrahl").font(.title3.bold())
+            ForEach(events) { event in
+                HStack(alignment: .center, spacing: 12) {
+                    Text(verbatim: String(event.year))
+                        .font(.subheadline.monospacedDigit().weight(.semibold))
+                        .frame(width: 48, alignment: .leading)
+                    Image(systemName: icon(event.kind))
+                        .foregroundStyle(event.kind == .depleted ? Color.red : Color.accentColor)
+                        .frame(width: 24)
+                    Text(verbatim: event.title)
+                        .font(.subheadline)
+                        .foregroundStyle(event.kind == .depleted ? Color.red : Color.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func icon(_ kind: TimelineEvent.Kind) -> String {
+        switch kind {
+        case .workStop: return "briefcase"
+        case .pension: return "person.fill"
+        case .workAccount: return "clock.arrow.circlepath"
+        case .capital: return "building.columns"
+        case .inheritance: return "gift"
+        case .property: return "house"
+        case .target: return "target"
+        case .depleted: return "exclamationmark.triangle.fill"
+        }
     }
 }
 

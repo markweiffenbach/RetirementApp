@@ -60,6 +60,7 @@ if arguments.contains("--report") {
     print("=== Dashboard"); show(snapshot.dashboard)
     print("=== Monte Carlo"); show(snapshot.monteCarlo)
     print("=== Kennzahlen: \(snapshot.metrics.workStopYear ?? 0) Ziel \(snapshot.metrics.targetYear ?? 0) Depot Ziel \(snapshot.metrics.depotAtTarget ?? -1) min \(snapshot.metrics.minimumAfterWorkStop ?? -1) leer \(snapshot.metrics.depletionYear ?? 0)")
+    print("=== Zeitstrahl"); for event in snapshot.timeline { print("  \(event.year) [\(event.kind)] \(event.title)") }
     print("=== Jahre: \(snapshot.years?.rows.count ?? 0) Zeilen, Personen \(snapshot.years?.persons ?? []), Depotspalte \(snapshot.years?.realDepotColumn ?? -1)")
     print("=== Eingaben: \(document.inputs.count)")
     for item in document.inputs.prefix(400) {

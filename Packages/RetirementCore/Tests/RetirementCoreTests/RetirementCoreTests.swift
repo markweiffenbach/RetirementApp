@@ -261,6 +261,16 @@ final class WorkbookTests: XCTestCase {
         XCTAssertEqual(snapshot.inputValues.count, document.inputs.count)
     }
 
+    func testTimelineFromSimulationSheet() throws {
+        let document = PlanDocument(workbook: try WorkbookLoader.load(data: SamplePlan.workbook()))
+        let timeline = document.snapshot().timeline
+        XCTAssertEqual(timeline.first { $0.kind == .workStop }?.year, 2030)
+        XCTAssertEqual(timeline.last?.kind, .target)
+        XCTAssertEqual(timeline.last?.year, 2060)
+        XCTAssertEqual(PlanTimeline.cleanName("Zeitwertkonto brutto"), "Zeitwertkonto")
+        XCTAssertEqual(PlanTimeline.compact(149_287), "149 Tsd. €")
+    }
+
     func testListOptionsWithCommasInParentheses() {
         XCTAssertEqual(WorkbookLoader.splitListOptions("2045 (67 J., Regelbeginn),2044 (66 J.),Kapital"),
                        ["2045 (67 J., Regelbeginn)", "2044 (66 J.)", "Kapital"])
