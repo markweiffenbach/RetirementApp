@@ -8,8 +8,10 @@ import Foundation
 /// - Die App enthält keinerlei Netzwerk-Code.
 enum SecureStorage {
     static let workbookFile = "plan.xlsx"
-    /// Gespeicherte „Was wäre wenn“-Szenarien (Zelle + Wert).
+    /// Gespeicherte Stände der Eingaben (Zelle + Wert).
     static let scenariosFile = "saved-scenarios.json"
+    /// Aktuell geänderte Eingaben (bleiben über einen Neustart der App erhalten).
+    static let changesFile = "current-changes.json"
 
     static var directory: URL {
         get throws {

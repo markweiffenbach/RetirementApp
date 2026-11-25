@@ -5,8 +5,8 @@ struct MainTabView: View {
         TabView {
             DashboardView()
                 .tabItem { Label("Übersicht", systemImage: "chart.pie.fill") }
-            SimulationView()
-                .tabItem { Label("Was wäre wenn", systemImage: "slider.horizontal.3") }
+            InputsView()
+                .tabItem { Label("Eingaben", systemImage: "slider.horizontal.3") }
             AnalysisView()
                 .tabItem { Label("Analysen", systemImage: "waveform.path.ecg") }
             YearsView()

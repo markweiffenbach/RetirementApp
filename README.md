@@ -13,8 +13,8 @@ auf dem iPhone importiert und verlässt das Gerät nie.
 
 | Reiter | Inhalt |
 | --- | --- |
-| **Übersicht** | Ampel „Plan trägt?“ und dein **Dashboard-Blatt** mit Kennzahl-Kacheln, wichtigsten Erkenntnissen und Diagrammen – live berechnet |
-| **Was wäre wenn** | **Alle Eingaben aus dem Blatt „Eingaben“** zum Ändern (Auswahllisten, Prozent, Jahre, Beträge). Alles wird sofort mit den Formeln deiner Datei neu berechnet und mit dem Stand der Datei verglichen. Szenarien lassen sich speichern. |
+| **Übersicht** | Ampel „Plan trägt?“ und dein **Dashboard-Blatt** mit Kennzahl-Kacheln, wichtigsten Erkenntnissen und Diagrammen – immer mit den aktuellen Eingaben berechnet; geänderte Kacheln zeigen zusätzlich den Wert laut Datei |
+| **Eingaben** | **Alle Eingaben aus dem Blatt „Eingaben“** zum Ändern (Auswahllisten, Prozent, Jahre, Beträge). Übersicht, Analysen und Jahre rechnen sofort mit den Formeln deiner Datei neu. Geänderte Eingaben bleiben auch nach einem Neustart erhalten; Stände lassen sich speichern. |
 | **Analysen** | Dein **Monte-Carlo-Blatt** (1.000 Renditepfade, neu gerechnet), frühestes machbares Arbeitsende, alle Kombinationen Rente mit 63/67, Stresstest Börsencrash, gespeicherte Szenarien |
 | **Jahre** | Jahr-für-Jahr-Tabelle aus dem Blatt „Simulation“ mit allen Spalten |
 | **Daten** | Abgleich App ↔ Datei, Updates-Log, Anleitung, Change-Log, neue Version importieren, alles löschen |
@@ -24,14 +24,14 @@ auf dem iPhone importiert und verlässt das Gerät nie.
 Die App liest die Diagramme direkt aus der Datei (Titel, Achsen, Farben, Strichart, gestapelte Balken,
 zweite y-Achse) und zeichnet sie mit den selbst berechneten Werten nach – an der Stelle, an der sie auf
 dem Blatt stehen. Antippen und Ziehen zeigt die Werte eines Jahres; der Pfeil oben rechts öffnet das
-Diagramm im Vollbild (auch quer). Unter „Was wäre wenn“ zeigen die Diagramme die Werte mit deinen Änderungen.
+Diagramm im Vollbild (auch quer). Hast du Eingaben geändert, zeigen die Diagramme die Werte mit deinen Änderungen.
 
 ### Wie die App rechnet
 
 Die App enthält **keinen nachgebauten Rechenweg** mehr. Sie liest beim Import **alle Formeln** der
 Datei und rechnet sie selbst aus – mit einem eigenen Formel-Rechenkern (`Packages/RetirementCore`), der
 die in der Datei verwendeten Funktionen beherrscht (z. B. `WENN`, `LET`, `SUMMENPRODUKT`, `MINWENNS`,
-`INDEX`/`VERGLEICH`, `QUANTIL`, `TEXT`, Matrixformeln). Unter „Was wäre wenn“ ersetzt die App einzelne
+`INDEX`/`VERGLEICH`, `QUANTIL`, `TEXT`, Matrixformeln). Unter „Eingaben“ ersetzt die App einzelne
 Eingabezellen und rechnet alles Abhängige neu – genau wie Google Sheets, wenn man dort einen Wert ändert.
 
 Daraus folgt: **Änderungen am Modell in Google Sheets kommen nach dem nächsten Import automatisch in

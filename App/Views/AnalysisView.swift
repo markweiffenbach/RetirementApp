@@ -28,13 +28,13 @@ struct AnalysisView: View {
                                      icon: "chart.line.downtrend.xyaxis")
                     }
                 } footer: {
-                    Text(store.hasChanges ? "Alle Analysen rechnen mit deinen Änderungen aus „Was wäre wenn“."
+                    Text(store.hasChanges ? "Alle Analysen rechnen mit deinen geänderten Eingaben."
                                           : "Alle Analysen rechnen mit den Werten aus deiner Datei.")
                 }
 
                 Section("Gespeicherte Szenarien") {
                     if store.savedScenarios.isEmpty {
-                        Text("Noch keine – im Reiter „Was wäre wenn“ oben rechts speichern.")
+                        Text("Noch keine – im Reiter „Eingaben“ oben rechts speichern.")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(store.savedScenarios) { saved in
@@ -48,7 +48,7 @@ struct AnalysisView: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(3)
-                                Text("Tippen zum Laden – dann unter „Was wäre wenn“ ansehen")
+                                Text("Tippen zum Laden – Übersicht und Analysen rechnen dann damit")
                                     .font(.caption2)
                                     .foregroundStyle(.tint)
                             }
@@ -93,7 +93,7 @@ struct MonteCarloReportView: View {
                         ProgressView("Rechnet …").frame(maxWidth: .infinity)
                     }
                     if store.hasChanges {
-                        Label("Mit deinen Änderungen aus „Was wäre wenn“", systemImage: "slider.horizontal.3")
+                        Label("Mit deinen geänderten Eingaben", systemImage: "slider.horizontal.3")
                             .font(.footnote)
                             .foregroundStyle(.orange)
                     }

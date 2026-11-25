@@ -54,7 +54,7 @@ struct DataView: View {
                             }
                         }
                     } footer: {
-                        Text("Die App rechnet mit den Formeln deiner Datei. Dauerhafte Änderungen bitte in Google Sheets bzw. Excel vornehmen und die Datei neu importieren – Änderungen unter „Was wäre wenn“ bleiben dabei erhalten.")
+                        Text("Die App rechnet mit den Formeln deiner Datei. Dauerhafte Änderungen bitte in Google Sheets bzw. Excel vornehmen und die Datei neu importieren – geänderte Eingaben in der App bleiben dabei erhalten.")
                     }
                 }
 

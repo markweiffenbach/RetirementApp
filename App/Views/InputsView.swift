@@ -1,7 +1,7 @@
 import RetirementCore
 import SwiftUI
 
-struct SimulationView: View {
+struct InputsView: View {
     @Environment(PlanStore.self) private var store
     @State private var showSave = false
     @State private var scenarioName = ""
@@ -16,7 +16,7 @@ struct SimulationView: View {
                     ContentUnavailableView("Keine Daten", systemImage: "tray")
                 }
             }
-            .navigationTitle("Was wäre wenn")
+            .navigationTitle("Eingaben")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Zurücksetzen") { store.resetAll() }
@@ -37,7 +37,7 @@ struct SimulationView: View {
                 Button("Speichern") { store.saveCurrentScenario(named: scenarioName) }
                 Button("Abbrechen", role: .cancel) {}
             } message: {
-                Text("Gespeicherte Szenarien findet ihr unter „Analysen“.")
+                Text("Gespeicherte Stände findet ihr unter „Analysen“ und könnt sie dort wieder laden.")
             }
         }
     }
@@ -70,21 +70,6 @@ struct SimulationView: View {
             if search.isEmpty {
                 Section {
                     ScenarioSummary(base: base.metrics, current: current.metrics)
-                    if store.hasChanges {
-                        NavigationLink {
-                            ScenarioDashboardView()
-                        } label: {
-                            Label("Alle Kennzahlen wie im Dashboard", systemImage: "rectangle.grid.2x2")
-                        }
-                    }
-                }
-
-                if let chart = current.dashboard.charts.first {
-                    Section {
-                        ChartCard(model: chart, subtitle: store.hasChanges ? "mit deinen Änderungen" : "laut Datei")
-                    }
-                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
-                    .listRowBackground(Color.clear)
                 }
 
                 if store.hasChanges {

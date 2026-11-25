@@ -7,16 +7,15 @@ struct DashboardView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                if let base = store.base {
+                if let current = store.current, let base = store.base {
                     VStack(alignment: .leading, spacing: 16) {
-                        StatusBanner(metrics: base.metrics)
+                        StatusBanner(metrics: current.metrics)
                         if store.hasChanges {
-                            Label("Hier steht der Plan laut Datei. Deine Änderungen siehst du unter „Was wäre wenn“.",
-                                  systemImage: "info.circle")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                            ChangesBanner()
                         }
-                        ReportView(blocks: base.dashboard, subtitle: chartSubtitle)
+                        ReportView(blocks: current.dashboard,
+                                   comparison: store.hasChanges ? base.dashboard.tileValues : [:],
+                                   subtitle: chartSubtitle)
                     }
                     .padding()
                 } else if store.isLoading {
@@ -29,7 +28,36 @@ struct DashboardView: View {
     }
 
     private var chartSubtitle: String {
-        "berechnet aus deiner Datei · Stand \(Fmt.date(store.importedAt ?? Date()))"
+        store.hasChanges ? "mit deinen Eingaben" : "berechnet aus deiner Datei · Stand \(Fmt.date(store.importedAt ?? Date()))"
+    }
+}
+
+/// Hinweis: Eingaben weichen von der Datei ab – mit Rechenanzeige und „Zurücksetzen“.
+struct ChangesBanner: View {
+    @Environment(PlanStore.self) private var store
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            if store.isCalculating {
+                ProgressView()
+            } else {
+                Image(systemName: "slider.horizontal.3").foregroundStyle(.orange)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: store.changedItems.count == 1 ? "1 Eingabe geändert"
+                                                             : "\(store.changedItems.count) Eingaben geändert")
+                    .font(.subheadline.weight(.semibold))
+                Text(store.isCalculating ? "Rechnet neu …" : "„Datei:“ zeigt den Wert ohne deine Änderungen.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Zurücksetzen") { store.resetAll() }
+                .font(.caption)
+                .buttonStyle(.bordered)
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 

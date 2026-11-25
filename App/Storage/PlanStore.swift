@@ -14,7 +14,7 @@ private struct PlanExtras: Sendable {
     let changeLog: [TextParagraph]
 }
 
-/// Zentrale App-Daten: importierte Arbeitsmappe, Berechnungen (Datei-Stand und „Was wäre wenn“) und Szenarien.
+/// Zentrale App-Daten: importierte Arbeitsmappe, Berechnungen (Datei-Stand und mit geänderten Eingaben) und gespeicherte Stände.
 @MainActor
 @Observable
 final class PlanStore {
@@ -95,8 +95,12 @@ final class PlanStore {
             return LoadedPlan(document: document, snapshot: document.snapshot())
         }
         let document = loaded.document
-        // Gespeicherte Änderungen auf die neue Datei übertragen (gleiche Zellen)
-        let previousChanges = self.document.map { $0.changes(for: overrides) } ?? []
+        // Geänderte Eingaben auf die (neue) Datei übertragen – gleiche Zellen. Beim App-Start aus dem Speicher.
+        var previousChanges = self.document.map { $0.changes(for: overrides) } ?? []
+        if self.document == nil, let stored = try? SecureStorage.read(SecureStorage.changesFile),
+           let changes = try? JSONDecoder().decode([ScenarioChange].self, from: stored) {
+            previousChanges = changes
+        }
         self.document = document
         base = loaded.snapshot
         scenario = nil
@@ -104,6 +108,7 @@ final class PlanStore {
             document.inputs.first { $0.key == key }.map { $0.original != value } ?? false
         }
         revision += 1
+        persistChanges()
         if !overrides.isEmpty { scheduleRecalculation(immediately: true) }
 
         // Abgleich mit der Datei und Textblätter im Hintergrund
@@ -176,6 +181,7 @@ final class PlanStore {
 
     /// Rechnet nach einer kurzen Pause neu (mehrere schnelle Änderungen ergeben nur eine Rechnung).
     private func scheduleRecalculation(immediately: Bool = false) {
+        persistChanges()
         recalculation?.cancel()
         guard let document else { return }
         guard !overrides.isEmpty else {
@@ -220,6 +226,14 @@ final class PlanStore {
         overrides = document.overrides(for: saved.changes)
         revision += 1
         scheduleRecalculation(immediately: true)
+    }
+
+    /// Merkt sich die geänderten Eingaben verschlüsselt auf dem Gerät.
+    private func persistChanges() {
+        guard let document else { return }
+        if let data = try? JSONEncoder().encode(document.changes(for: overrides)) {
+            try? SecureStorage.write(data, to: SecureStorage.changesFile)
+        }
     }
 
     private func persistScenarios() {
