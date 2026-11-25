@@ -56,6 +56,7 @@ final class PlanStore {
     func loadStoredPlan() async {
         guard document == nil, !isLoading else { return }
         do {
+            SecureStorage.removeLegacyFiles()
             guard let data = try SecureStorage.read(SecureStorage.workbookFile) else { return }
             try await apply(data: data)
             if let stored = try SecureStorage.read(SecureStorage.scenariosFile) {

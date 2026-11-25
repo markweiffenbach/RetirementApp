@@ -20,17 +20,39 @@ enum Fmt {
         return euro(value)
     }
 
-    /// Achsenbeschriftung: „1,5 Mio.“, „250 Tsd.“, „0“.
+    /// Achsenbeschriftung: „1,5 Mio.“, „250 Tsd.“, „2,5 Tsd.“, „0“. Zeigt so viele Nachkommastellen, wie der
+    /// Wert braucht – sonst stünde an 2.500 und 7.500 fälschlich „2 Tsd.“ und „8 Tsd.“.
     static func axis(_ value: Double) -> String {
+        func scaled(_ amount: Double, maxDigits: Int, unit: String) -> String {
+            var digits = 0
+            var shifted = amount
+            while digits < maxDigits, abs(shifted - shifted.rounded()) > 1e-6 {
+                digits += 1
+                shifted *= 10
+            }
+            return amount.formatted(.number.precision(.fractionLength(digits)).locale(locale)) + unit
+        }
+        let magnitude = abs(value)
+        if magnitude >= 1_000_000 { return scaled(value / 1_000_000, maxDigits: 2, unit: " Mio.") }
+        if magnitude >= 1_000 { return scaled(value / 1_000, maxDigits: 1, unit: " Tsd.") }
+        return value.formatted(.number.precision(.fractionLength(0)).locale(locale))
+    }
+
+    /// Wert direkt an einem Balken: „3,12 Mio.“, „127 Tsd.“, „9.600“.
+    static func barLabel(_ value: Double) -> String {
         let magnitude = abs(value)
         if magnitude >= 1_000_000 {
-            let digits = magnitude >= 10_000_000 || (value / 1_000_000).rounded() == value / 1_000_000 ? 0 : 1
-            return (value / 1_000_000).formatted(.number.precision(.fractionLength(digits)).locale(locale)) + " Mio."
+            return (value / 1_000_000).formatted(.number.precision(.fractionLength(2)).locale(locale)) + " Mio."
         }
-        if magnitude >= 1_000 {
+        if magnitude >= 100_000 {
             return (value / 1_000).formatted(.number.precision(.fractionLength(0)).locale(locale)) + " Tsd."
         }
         return value.formatted(.number.precision(.fractionLength(0)).locale(locale))
+    }
+
+    /// Wie `barLabel`, mit Vorzeichen: „+2.450“, „−2.140“.
+    static func signedBarLabel(_ value: Double) -> String {
+        (value < 0 ? "−" : "+") + barLabel(abs(value))
     }
 
     /// „Schöne“ Achsenwerte (1-2-5-Raster) von 0 bis zum Maximum.

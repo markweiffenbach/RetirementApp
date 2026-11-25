@@ -8,7 +8,8 @@ import Foundation
 /// - Die App enthält keinerlei Netzwerk-Code.
 enum SecureStorage {
     static let workbookFile = "plan.xlsx"
-    static let scenariosFile = "scenarios.json"
+    /// Gespeicherte „Was wäre wenn“-Szenarien (Zelle + Wert).
+    static let scenariosFile = "saved-scenarios.json"
 
     static var directory: URL {
         get throws {
@@ -39,6 +40,14 @@ enum SecureStorage {
         let url = try directory.appendingPathComponent(name)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         return try Data(contentsOf: url)
+    }
+
+    /// Entfernt Dateien früherer App-Versionen (anderes Format).
+    static func removeLegacyFiles() {
+        guard let folder = try? directory else { return }
+        for name in ["scenarios.json", "inputs.json"] {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
     }
 
     /// Löscht alle gespeicherten Daten unwiderruflich.
