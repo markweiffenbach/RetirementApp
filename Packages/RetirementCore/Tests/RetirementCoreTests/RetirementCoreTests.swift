@@ -271,6 +271,14 @@ final class WorkbookTests: XCTestCase {
         XCTAssertEqual(PlanTimeline.compact(149_287), "149 Tsd. €")
     }
 
+    func testFixedFactsAreNotEditable() {
+        XCTAssertTrue(PlanInputs.isFixedFact("Geburtsjahr Alex"))
+        XCTAssertTrue(PlanInputs.isFixedFact("Alex: Rentenbeginn mit 63 (Jahr, mit Abschlag)"))
+        XCTAssertFalse(PlanInputs.isFixedFact("Kim: Monat des Rentenbeginns"))
+        XCTAssertFalse(PlanInputs.isFixedFact("Gesetzliche Rente Alex: Beginn mit"))
+        XCTAssertFalse(PlanInputs.isFixedFact("Arbeitsende"))
+    }
+
     func testListOptionsWithCommasInParentheses() {
         XCTAssertEqual(WorkbookLoader.splitListOptions("2045 (67 J., Regelbeginn),2044 (66 J.),Kapital"),
                        ["2045 (67 J., Regelbeginn)", "2044 (66 J.)", "Kapital"])

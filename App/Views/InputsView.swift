@@ -351,6 +351,17 @@ struct InputRow: View {
                     set: { store.setValue(.string($0), for: item) }
                 ))
             }
+        case .fixed:
+            HStack {
+                Text(item.label).font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Text(verbatim: InputFormat.text(item.original, item))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.secondary)
+            }
+            .accessibilityLabel("\(item.label): \(InputFormat.text(item.original, item)), fest")
         case .computed:
             VStack(alignment: .leading, spacing: 4) {
                 label

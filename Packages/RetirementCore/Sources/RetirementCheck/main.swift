@@ -74,6 +74,7 @@ if arguments.contains("--report") {
         case .number(let unit, _, _): control = "Zahl \(unit)"
         case .text: control = "Text"
         case .computed: control = "berechnet"
+        case .fixed: control = "FEST"
         }
         print("  \(item.address) [\(item.section.prefix(20))] \(item.label.prefix(50)) → \(control)")
     }

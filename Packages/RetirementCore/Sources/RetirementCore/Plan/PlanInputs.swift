@@ -13,6 +13,8 @@ public struct InputItem: Identifiable, Hashable, Sendable {
         case text
         /// Formel – wird berechnet, nicht eingegeben.
         case computed
+        /// Feste Tatsache (z. B. Geburtsjahr, Jahr des Rentenbeginns mit 63/67) – nur zur Anzeige.
+        case fixed
     }
 
     public var id: CellKey { key }
@@ -26,7 +28,7 @@ public struct InputItem: Identifiable, Hashable, Sendable {
     public let original: Value
 
     public var address: String { key.a1 }
-    public var isEditable: Bool { control != .computed }
+    public var isEditable: Bool { control != .computed && control != .fixed }
 }
 
 public enum PlanInputs {
@@ -51,14 +53,24 @@ public enum PlanInputs {
             let key = CellKey(sheet: sheetIndex, row: row, column: 3)
             let unit = (sheet.cell(row: row, column: 4)?.cached.concatenationText ?? "").trimmingCharacters(in: .whitespaces)
             let hint = sheet.cell(row: row, column: 5)?.cached.concatenationText ?? ""
-            let control = makeControl(cell: valueCell, unit: unit, validation: sheet.validation(row: row, column: 3),
+            var control = makeControl(cell: valueCell, unit: unit, validation: sheet.validation(row: row, column: 3),
                                       literals: comparedTexts[key] ?? [], style: workbook.style(of: valueCell))
+            if control != .computed && isFixedFact(label) { control = .fixed }
             let original: Value
             if case .constant(let value) = valueCell.content { original = value } else { original = valueCell.cached }
             items.append(InputItem(key: key, section: section, label: label, unit: unit, hint: hint, control: control,
                                    original: original))
         }
         return items
+    }
+
+    /// Eingaben, die feste Tatsachen sind und in der App nicht verstellt werden sollen.
+    static func isFixedFact(_ label: String) -> Bool {
+        let lower = label.lowercased()
+        if lower.contains("geburtsjahr") { return true }
+        // „Mark: Rentenbeginn mit 63 (Jahr, mit Abschlag)“ – das Jahr steht fest, die Wahl 63/67 nicht
+        if lower.contains("rentenbeginn mit 63 (jahr") || lower.contains("rentenbeginn mit 67 (jahr") { return true }
+        return false
     }
 
     private static func makeControl(cell: CellModel, unit: String, validation: DataValidation?, literals: Set<String>,
