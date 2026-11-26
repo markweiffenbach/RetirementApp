@@ -13,7 +13,6 @@ struct DashboardView: View {
                         if store.hasChanges {
                             ChangesBanner()
                         }
-                        QuickInputsCard()
                         PlanChartsSection(current: current, base: base, hasChanges: store.hasChanges)
                         // Blatt „Dashboard“: Kacheln und Texte; seine Diagramme stehen aufklappbar darunter
                         let split = current.dashboard.firstIndex { block in
@@ -93,40 +92,6 @@ struct SheetChartsDisclosure: View {
         }
         .padding(14)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
-    }
-}
-
-/// Die zentralen Stellgrößen (erster Abschnitt im Blatt „Eingaben“) zum schnellen Durchspielen.
-struct QuickInputsCard: View {
-    @Environment(PlanStore.self) private var store
-    @State private var expanded = true
-
-    private var items: [InputItem] {
-        guard let inputs = store.document?.inputs, let section = inputs.first?.section else { return [] }
-        return inputs.filter { $0.section == section && $0.isEditable }
-    }
-
-    var body: some View {
-        if !items.isEmpty {
-            DisclosureGroup(isExpanded: $expanded) {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(items) { item in
-                        QuickInputRow(item: item)
-                    }
-                    Text("Alle weiteren Annahmen im Reiter „Eingaben“.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.top, 10)
-            } label: {
-                HStack {
-                    Text(items.first?.section ?? "Stellgrößen").font(.headline)
-                    if store.isCalculating { ProgressView().padding(.leading, 4) }
-                }
-            }
-            .padding(14)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
-        }
     }
 }
 

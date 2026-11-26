@@ -48,6 +48,9 @@ struct InputsView: View {
         var id: String { name }
     }
 
+    /// Erster Abschnitt des Blatts „Eingaben“ (z. B. „Zentrale Stellgrößen“): mit Reglern.
+    private var centralSection: String? { store.document?.inputs.first?.section }
+
     private var sections: [InputSection] {
         guard let inputs = store.document?.inputs else { return [] }
         let filtered = inputs.filter {
@@ -99,7 +102,13 @@ struct InputsView: View {
             ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                 if index == 0 || !search.isEmpty {
                     Section(section.name) {
-                        ForEach(section.items) { item in InputRow(item: item) }
+                        ForEach(section.items) { item in
+                            if section.name == centralSection && item.isEditable {
+                                CentralInputRow(item: item)
+                            } else {
+                                InputRow(item: item)
+                            }
+                        }
                     }
                 } else {
                     Section {
@@ -216,6 +225,41 @@ enum InputFormat {
             return unit.isEmpty || unit == "-" ? formatted : "\(formatted) \(unit)"
         default:
             return value.displayText
+        }
+    }
+}
+
+/// Zentrale Stellgröße mit Schieberegler bzw. Stepper (Optik wie zuvor in der Übersicht).
+struct CentralInputRow: View {
+    @Environment(PlanStore.self) private var store
+    let item: InputItem
+    @State private var showHint = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            QuickInputRow(item: item)
+            if !item.hint.isEmpty {
+                Button {
+                    withAnimation { showHint.toggle() }
+                } label: {
+                    Label(showHint ? "Hinweis ausblenden" : "Hinweis", systemImage: "info.circle")
+                        .font(.caption2)
+                }
+                .buttonStyle(.borderless)
+                if showHint {
+                    Text(item.hint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .listRowBackground(store.isChanged(item) ? Color.orange.opacity(0.12) : nil)
+        .swipeActions {
+            if store.isChanged(item) {
+                Button("Zurück") { store.reset(item) }.tint(.orange)
+            }
         }
     }
 }
