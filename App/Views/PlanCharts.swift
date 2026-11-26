@@ -79,6 +79,13 @@ struct YearTooltip: View {
     }
 }
 
+/// Bereich der x-Achse von erstem bis letztem Jahr (mit Rand für Säulen).
+func yearDomain(_ years: [Int], padding: Int = 0) -> ClosedRange<Int> {
+    guard let first = years.min(), let last = years.max() else { return 2000...2001 }
+    let pad = max(padding, first == last ? 1 : 0)
+    return (first - pad)...(last + pad)
+}
+
 /// Jahresachse mit dem Alter beider Personen darunter.
 @AxisContentBuilder
 func yearAgeAxis(_ ages: [Int: [Int]]) -> some AxisContent {
@@ -169,6 +176,14 @@ struct FanChartCard: View {
     let data: PlanChartData
     @State private var selectedYear: Int?
 
+    /// Obere Grenze der y-Achse: 25 % über dem höchsten Wert von 75-%-Linie, Median und fester Rendite.
+    private var fanTop: Double {
+        let peak = data.fan.map { max($0.p75, $0.median, $0.fixed ?? 0) }.max() ?? 1
+        return max(1, peak * 1.25)
+    }
+
+    private var isClipped: Bool { (data.fan.map(\.p90).max() ?? 0) > fanTop }
+
     private var selected: PlanChartData.FanPoint? {
         guard let selectedYear else { return nil }
         return data.fan.min { abs($0.year - selectedYear) < abs($1.year - selectedYear) }
@@ -229,6 +244,11 @@ struct FanChartCard: View {
             .chartForegroundStyleScale(["80 % der Pfade": Viz.bandOuter, "50 % der Pfade": Viz.bandInner])
             .chartLegend(.hidden)
             .chartXSelection(value: $selectedYear)
+            // Jahre ausdrücklich als Bereich – sonst beginnt die Achse bei 0 und die Jahre sind zusammengequetscht
+            .chartXScale(domain: yearDomain(data.fan.map(\.year)))
+            // Höhe nach dem mittleren Bereich – die besten 10 % würden alles andere klein drücken
+            .chartYScale(domain: 0...fanTop)
+            .chartPlotStyle { plot in plot.clipped() }
             .chartXAxis { yearAgeAxis(data.ages) }
             .chartYAxis {
                 AxisMarks { value in
@@ -237,6 +257,10 @@ struct FanChartCard: View {
                 }
             }
             .frame(height: 280)
+            if isClipped {
+                Text("Das helle Band ist oben abgeschnitten: In den besten Pfaden wächst das Depot weit darüber hinaus. Antippen zeigt die Werte.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
             VizLegend(items: [("80 % der Pfade", Viz.bandOuter, VizLegend.Kind.fill),
                               ("50 % der Pfade", Viz.bandInner, VizLegend.Kind.fill),
                               ("Median", Viz.median, VizLegend.Kind.line),
@@ -348,6 +372,8 @@ struct IncomeGapChartCard: View {
             .chartForegroundStyleScale(domain: used, range: used.map { colorMap[$0] ?? .gray })
             .chartLegend(.hidden)
             .chartXSelection(value: $selectedYear)
+            // Jahre ausdrücklich als Bereich – sonst beginnt die Achse bei 0 und die Jahre sind zusammengequetscht
+            .chartXScale(domain: yearDomain(data.income.map(\.year), padding: 1))
             .chartXAxis { yearAgeAxis(data.ages) }
             .chartYAxis {
                 AxisMarks { value in
@@ -420,6 +446,8 @@ struct WithdrawalRateChartCard: View {
             }
             .chartYScale(domain: 0...max(6, min(50, maximum * 100 * 1.1)))
             .chartXSelection(value: $selectedYear)
+            // Jahre ausdrücklich als Bereich – sonst beginnt die Achse bei 0 und die Jahre sind zusammengequetscht
+            .chartXScale(domain: yearDomain(data.withdrawalRate.map(\.year), padding: 1))
             .chartXAxis { yearAgeAxis(data.ages) }
             .chartYAxis {
                 AxisMarks { value in
@@ -480,6 +508,8 @@ struct DepotDeltaChartCard: View {
                 }
             }
             .chartXSelection(value: $selectedYear)
+            // Jahre ausdrücklich als Bereich – sonst beginnt die Achse bei 0 und die Jahre sind zusammengequetscht
+            .chartXScale(domain: yearDomain(deltas.map(\.year), padding: 1))
             .chartXAxis { yearAgeAxis(ages) }
             .chartYAxis {
                 AxisMarks { value in
@@ -516,6 +546,7 @@ struct DepotSparkline: View {
             }
         }
         .chartXAxis(.hidden)
+        .chartXScale(domain: yearDomain(depot.keys.sorted()))
         .chartYAxis(.hidden)
         .chartLegend(.hidden)
         .accessibilityLabel("Depotverlauf")
