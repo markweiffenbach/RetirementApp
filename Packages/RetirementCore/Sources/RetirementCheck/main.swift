@@ -61,6 +61,13 @@ if arguments.contains("--report") {
     print("=== Monte Carlo"); show(snapshot.monteCarlo)
     print("=== Kennzahlen: \(snapshot.metrics.workStopYear ?? 0) Ziel \(snapshot.metrics.targetYear ?? 0) Depot Ziel \(snapshot.metrics.depotAtTarget ?? -1) min \(snapshot.metrics.minimumAfterWorkStop ?? -1) leer \(snapshot.metrics.depletionYear ?? 0)")
     print("=== Zeitstrahl"); for event in snapshot.timeline { print("  \(event.year) [\(event.kind)] \(event.title)") }
+    let cd = snapshot.charts
+    print("=== Grafikdaten: Fächer \(cd.fan.count) Jahre (erstes: \(cd.fan.first.map { "\($0.year) p10 \(Int($0.p10)) med \(Int($0.median)) p90 \(Int($0.p90)) fest \(Int($0.fixed ?? -1))" } ?? "-")), Quellen \(cd.incomeSources), Einkommen \(cd.income.count) Jahre, Brücke \(cd.workStopYear ?? 0)–\(cd.pensionStartYear ?? 0)")
+    for point in cd.income where [2027, 2035, 2041, 2050, 2070].contains(point.year) {
+        print("  \(point.year): Bedarf \(Int(point.need)) Einnahmen \(point.incomes.map { Int($0) }) Einmal \(Int(point.fromLumpSums)) Depot \(Int(point.fromDepot)) offen \(Int(point.uncovered))")
+    }
+    print("  Entnahmequote: " + cd.withdrawalRate.prefix(8).map { "\($0.year): \(String(format: "%.1f", $0.rate * 100)) %" }.joined(separator: ", "))
+    print("  Alter 2034: \(cd.ages[2034] ?? [])")
     print("=== Jahre: \(snapshot.years?.rows.count ?? 0) Zeilen, Personen \(snapshot.years?.persons ?? []), Depotspalte \(snapshot.years?.realDepotColumn ?? -1)")
     print("=== Eingaben: \(document.inputs.count)")
     for item in document.inputs.prefix(400) {

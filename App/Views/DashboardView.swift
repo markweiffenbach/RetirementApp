@@ -14,7 +14,8 @@ struct DashboardView: View {
                             ChangesBanner()
                         }
                         QuickInputsCard()
-                        // Zeitstrahl vor den Hinweisen am Ende des Dashboards
+                        PlanChartsSection(current: current, base: base, hasChanges: store.hasChanges)
+                        // Blatt „Dashboard“: Kacheln und Texte; seine Diagramme stehen aufklappbar darunter
                         let split = current.dashboard.firstIndex { block in
                             if case .section(let title) = block { return title.uppercased().contains("HINWEIS") }
                             return false
@@ -22,14 +23,17 @@ struct DashboardView: View {
                         let comparison = store.hasChanges ? base.dashboard.tileValues : [:]
                         let blocks = store.hasChanges ? current.dashboard.addingFileLines(from: base.dashboard)
                                                       : current.dashboard
-                        ReportView(blocks: Array(blocks[..<split]), comparison: comparison,
+                        let replaceCharts = !current.charts.fan.isEmpty || !current.charts.income.isEmpty
+                        ReportView(blocks: Array(blocks[..<split]).withoutCharts(replaceCharts), comparison: comparison,
                                    subtitle: chartSubtitle)
+                        if replaceCharts && !blocks.charts.isEmpty {
+                            SheetChartsDisclosure(charts: blocks.charts, subtitle: chartSubtitle)
+                        }
                         if !current.timeline.isEmpty {
                             TimelineCard(events: current.timeline)
                         }
-                        ReportView(blocks: Array(blocks[split...]), comparison: comparison,
+                        ReportView(blocks: Array(blocks[split...]).withoutCharts(replaceCharts), comparison: comparison,
                                    subtitle: chartSubtitle)
-                    }
                     .padding()
                 } else if store.isLoading {
                     ProgressView("Datei wird gelesen und berechnet …")
@@ -42,6 +46,52 @@ struct DashboardView: View {
 
     private var chartSubtitle: String {
         store.hasChanges ? "mit deinen Eingaben" : "berechnet aus deiner Datei · Stand \(Fmt.date(store.importedAt ?? Date()))"
+    }
+}
+
+/// Die Grafiken der Übersicht: Monte-Carlo-Fächer, Einkommenslücke, Entnahmequote, Unterschied zur Datei.
+struct PlanChartsSection: View {
+    let current: PlanSnapshot
+    let base: PlanSnapshot
+    let hasChanges: Bool
+
+    var body: some View {
+        if !current.charts.fan.isEmpty {
+            FanChartCard(data: current.charts)
+        }
+        if !current.charts.income.isEmpty {
+            IncomeGapChartCard(data: current.charts)
+        }
+        if hasChanges && !current.metrics.depotByYear.isEmpty {
+            DepotDeltaChartCard(current: current.metrics.depotByYear, file: base.metrics.depotByYear,
+                                ages: current.charts.ages)
+        }
+        if !current.charts.withdrawalRate.isEmpty {
+            WithdrawalRateChartCard(data: current.charts)
+        }
+    }
+}
+
+/// Die Original-Diagramme des Dashboard-Blatts, aufklappbar.
+struct SheetChartsDisclosure: View {
+    let charts: [ChartModel]
+    let subtitle: String
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(spacing: 12) {
+                ForEach(charts) { chart in
+                    ChartCard(model: chart, subtitle: subtitle,
+                              height: chart.hasBars && chart.categories.count > 12 ? 320 : 260)
+                }
+            }
+            .padding(.top, 8)
+        } label: {
+            Label("Diagramme aus dem Sheet", systemImage: "tablecells").font(.subheadline.weight(.semibold))
+        }
+        .padding(14)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -268,6 +318,11 @@ struct StatusBanner: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
+            Spacer(minLength: 0)
+            if metrics.depotByYear.count > 2 {
+                DepotSparkline(depot: metrics.depotByYear, targetYear: metrics.targetYear)
+                    .frame(width: 90, height: 44)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
@@ -344,6 +399,15 @@ struct ReportView: View {
 }
 
 extension Array where Element == ReportBlock {
+    /// Ohne Diagramm-Blöcke (wenn die App eigene Grafiken zeigt).
+    func withoutCharts(_ remove: Bool) -> [ReportBlock] {
+        guard remove else { return self }
+        return filter { block in
+            if case .chart = block { return false }
+            return true
+        }
+    }
+
     /// Ergänzt Liniendiagramme um den Verlauf laut Datei (grau gestrichelt), damit Änderungen sichtbar werden.
     func addingFileLines(from base: [ReportBlock]) -> [ReportBlock] {
         let baseCharts = Dictionary(base.charts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

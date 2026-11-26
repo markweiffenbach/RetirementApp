@@ -283,6 +283,29 @@ final class WorkbookTests: XCTestCase {
         XCTAssertNil(candidate.probability)
     }
 
+    func testChartDataFromSnapshot() throws {
+        func cell(_ number: Double) -> DisplayValue { DisplayValue(text: "", number: number) }
+        let header = ["Jahr", "Alter Alex", "Schlechteste 10 %", "25 %", "Median", "75 %", "Beste 10 %", "Feste Rendite"]
+        let rows = [[2030, 55, 10, 20, 30, 40, 50, 33].map { cell(Double($0)) },
+                    [2031, 56, -5, 15, 25, 35, 60, 28].map { cell(Double($0)) }]
+        let fan = PlanChartData.fanPoints([.text("x"), .table(header: header, rows: rows)])
+        XCTAssertEqual(fan.count, 2)
+        XCTAssertEqual(fan[1].p10, -5)
+        XCTAssertEqual(fan[1].median, 25)
+        XCTAssertEqual(fan[0].fixed, 33)
+
+        let document = PlanDocument(workbook: try WorkbookLoader.load(data: SamplePlan.workbook()))
+        let charts = document.snapshot().charts
+        XCTAssertEqual(charts.workStopYear, 2030)
+        XCTAssertEqual(charts.ages[2030], [60])
+        // Bedarf je Monat ab Arbeitsende: 20.000 € / 12, gedeckt aus dem Depot
+        let point = try XCTUnwrap(charts.income.first { $0.year == 2031 })
+        XCTAssertEqual(point.need, 20_000 / 12, accuracy: 0.01)
+        XCTAssertEqual(point.fromDepot, 20_000 / 12, accuracy: 0.01)
+        // Ohne Spalte „Depot Jahresanfang“ gibt es keine Entnahmequote (statt einer falschen)
+        XCTAssertTrue(charts.withdrawalRate.isEmpty)
+    }
+
     func testFixedFactsAreNotEditable() {
         XCTAssertTrue(PlanInputs.isFixedFact("Geburtsjahr Alex"))
         XCTAssertTrue(PlanInputs.isFixedFact("Alex: Rentenbeginn mit 63 (Jahr, mit Abschlag)"))
