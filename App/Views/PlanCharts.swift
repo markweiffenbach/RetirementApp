@@ -79,6 +79,11 @@ struct YearTooltip: View {
     }
 }
 
+/// Säulenbreite für eine Jahresachse (ca. 300 pt Zeichenfläche, 25 % Lücke).
+func barWidth(count: Int) -> CGFloat {
+    CGFloat(max(2, min(14, 290 / Double(max(count, 1)) * 0.75)))
+}
+
 /// Bereich der x-Achse von erstem bis letztem Jahr (mit Rand für Säulen).
 func yearDomain(_ years: [Int], padding: Int = 0) -> ClosedRange<Int> {
     guard let first = years.min(), let last = years.max() else { return 2000...2001 }
@@ -197,7 +202,8 @@ struct FanChartCard: View {
                     RectangleMark(xStart: .value("Von", start), xEnd: .value("Bis", end))
                         .foregroundStyle(Viz.phase)
                         .annotation(position: .overlay, alignment: .top) {
-                            Text("Brücke").font(.caption2).foregroundStyle(.secondary).padding(.top, 2)
+                            Text("Brücke").font(.system(size: 8)).foregroundStyle(.secondary).padding(.top, 2)
+                                .fixedSize()
                         }
                 }
                 ForEach(data.fan) { point in
@@ -315,6 +321,13 @@ struct IncomeGapChartCard: View {
         data.incomeSources + ["Einmalzahlungen", "aus dem Depot", "nicht gedeckt"]
     }
 
+    /// Obere Grenze: 60 % über dem höchsten Monatsbedarf.
+    private var incomeTop: Double { max(1, (data.income.map(\.need).max() ?? 1) * 1.6) }
+
+    private var isClipped: Bool {
+        data.income.contains { $0.incomes.reduce(0, +) + $0.fromLumpSums + $0.fromDepot + $0.uncovered > incomeTop }
+    }
+
     private var colors: [String: Color] {
         var result: [String: Color] = [:]
         for (index, name) in data.incomeSources.enumerated() { result[name] = Viz.series[index % 5] }
@@ -350,7 +363,9 @@ struct IncomeGapChartCard: View {
                         .foregroundStyle(Viz.phase)
                 }
                 ForEach(segments) { segment in
-                    BarMark(x: .value("Jahr", segment.year), y: .value("€ pro Monat", segment.value), width: .ratio(0.8))
+                    // Feste Breite: auf einer Zahlenachse ergibt eine relative Breite keine sichtbaren Säulen
+                    BarMark(x: .value("Jahr", segment.year), y: .value("€ pro Monat", segment.value),
+                            width: .fixed(barWidth(count: data.income.count)))
                         .foregroundStyle(by: .value("Quelle", segment.source))
                 }
                 ForEach(data.income) { point in
@@ -374,6 +389,9 @@ struct IncomeGapChartCard: View {
             .chartXSelection(value: $selectedYear)
             // Jahre ausdrücklich als Bereich – sonst beginnt die Achse bei 0 und die Jahre sind zusammengequetscht
             .chartXScale(domain: yearDomain(data.income.map(\.year), padding: 1))
+            // Höhe nach dem Bedarf – einzelne Auszahlungen (z. B. Zeitwertkonto auf einmal) würden alles klein drücken
+            .chartYScale(domain: 0...incomeTop)
+            .chartPlotStyle { plot in plot.clipped() }
             .chartXAxis { yearAgeAxis(data.ages) }
             .chartYAxis {
                 AxisMarks { value in
@@ -382,6 +400,10 @@ struct IncomeGapChartCard: View {
                 }
             }
             .frame(height: 280)
+            if isClipped {
+                Text("Einzelne Jahre mit hohen Auszahlungen sind oben abgeschnitten. Antippen zeigt die Werte.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
             VizLegend(items: legendItems(used, colors: colorMap))
         }
     }
@@ -490,7 +512,8 @@ struct DepotDeltaChartCard: View {
                    subtitle: "Unterschied je Jahr in heutigen €. Blau = mehr, rot = weniger als laut Datei.") {
             Chart {
                 ForEach(deltas) { delta in
-                    BarMark(x: .value("Jahr", delta.year), y: .value("Unterschied", delta.value), width: .ratio(0.7))
+                    BarMark(x: .value("Jahr", delta.year), y: .value("Unterschied", delta.value),
+                            width: .fixed(barWidth(count: deltas.count)))
                         .foregroundStyle(delta.value >= 0 ? Viz.positive : Viz.negative)
                 }
                 RuleMark(y: .value("Null", 0)).foregroundStyle(Color.secondary.opacity(0.5))

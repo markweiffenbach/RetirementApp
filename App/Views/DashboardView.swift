@@ -13,8 +13,8 @@ struct DashboardView: View {
                         if store.hasChanges {
                             ChangesBanner()
                         }
-                        PlanChartsSection(current: current, base: base, hasChanges: store.hasChanges)
-                        // Blatt „Dashboard“: Kacheln und Texte; seine Diagramme stehen aufklappbar darunter
+                        // Blatt „Dashboard“: Kacheln und Texte; Säulendiagramme des Sheets direkt sichtbar,
+                        // das Liniendiagramm (ersetzt durch den Fächer) aufklappbar
                         let split = current.dashboard.firstIndex { block in
                             if case .section(let title) = block { return title.uppercased().contains("HINWEIS") }
                             return false
@@ -23,10 +23,14 @@ struct DashboardView: View {
                         let blocks = store.hasChanges ? current.dashboard.addingFileLines(from: base.dashboard)
                                                       : current.dashboard
                         let replaceCharts = !current.charts.fan.isEmpty || !current.charts.income.isEmpty
+                        let barCharts = replaceCharts ? blocks.charts.filter(\.hasBars) : []
+                        let otherCharts = replaceCharts ? blocks.charts.filter { !$0.hasBars } : []
+                        PlanChartsSection(current: current, base: base, hasChanges: store.hasChanges,
+                                          sheetCharts: barCharts, subtitle: chartSubtitle)
                         ReportView(blocks: Array(blocks[..<split]).withoutCharts(replaceCharts), comparison: comparison,
                                    subtitle: chartSubtitle)
-                        if replaceCharts && !blocks.charts.isEmpty {
-                            SheetChartsDisclosure(charts: blocks.charts, subtitle: chartSubtitle)
+                        if !otherCharts.isEmpty {
+                            SheetChartsDisclosure(charts: otherCharts, subtitle: chartSubtitle)
                         }
                         if !current.timeline.isEmpty {
                             TimelineCard(events: current.timeline)
@@ -54,10 +58,17 @@ struct PlanChartsSection: View {
     let current: PlanSnapshot
     let base: PlanSnapshot
     let hasChanges: Bool
+    /// Säulendiagramme aus dem Sheet (z. B. „Womit werden die Jahresausgaben bezahlt?“) – direkt sichtbar.
+    var sheetCharts: [ChartModel] = []
+    var subtitle: String?
 
     var body: some View {
         if !current.charts.fan.isEmpty {
             FanChartCard(data: current.charts)
+        }
+        ForEach(sheetCharts) { chart in
+            ChartCard(model: chart, subtitle: subtitle,
+                      height: chart.hasBars && chart.categories.count > 12 ? 320 : 260)
         }
         if !current.charts.income.isEmpty {
             IncomeGapChartCard(data: current.charts)
