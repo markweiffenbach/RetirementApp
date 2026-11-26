@@ -80,22 +80,19 @@ struct YearTooltip: View {
 }
 
 /// Jahresachse mit dem Alter beider Personen darunter.
-struct YearAgeAxis: AxisContent {
-    let ages: [Int: [Int]]
-
-    var body: some AxisContent {
-        AxisMarks(values: .automatic(desiredCount: 5)) { value in
-            AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15))
-            AxisTick()
-            AxisValueLabel {
-                if let year = value.as(Int.self) {
-                    VStack(spacing: 0) {
-                        Text(verbatim: String(year))
-                        if let age = ages[year], !age.isEmpty {
-                            Text(verbatim: age.map(String.init).joined(separator: "/"))
-                                .font(.system(size: 8))
-                                .foregroundStyle(.secondary)
-                        }
+@AxisContentBuilder
+func yearAgeAxis(_ ages: [Int: [Int]]) -> some AxisContent {
+    AxisMarks(values: .automatic(desiredCount: 5)) { value in
+        AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15))
+        AxisTick()
+        AxisValueLabel {
+            if let year = value.as(Int.self) {
+                VStack(spacing: 0) {
+                    Text(verbatim: String(year))
+                    if let age = ages[year], !age.isEmpty {
+                        Text(verbatim: age.map(String.init).joined(separator: "/"))
+                            .font(.system(size: 8))
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -232,7 +229,7 @@ struct FanChartCard: View {
             .chartForegroundStyleScale(["80 % der Pfade": Viz.bandOuter, "50 % der Pfade": Viz.bandInner])
             .chartLegend(.hidden)
             .chartXSelection(value: $selectedYear)
-            .chartXAxis { YearAgeAxis(ages: data.ages) }
+            .chartXAxis { yearAgeAxis(data.ages) }
             .chartYAxis {
                 AxisMarks { value in
                     AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15))
@@ -351,7 +348,7 @@ struct IncomeGapChartCard: View {
             .chartForegroundStyleScale(domain: used, range: used.map { colorMap[$0] ?? .gray })
             .chartLegend(.hidden)
             .chartXSelection(value: $selectedYear)
-            .chartXAxis { YearAgeAxis(ages: data.ages) }
+            .chartXAxis { yearAgeAxis(data.ages) }
             .chartYAxis {
                 AxisMarks { value in
                     AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15))
@@ -423,7 +420,7 @@ struct WithdrawalRateChartCard: View {
             }
             .chartYScale(domain: 0...max(6, min(50, maximum * 100 * 1.1)))
             .chartXSelection(value: $selectedYear)
-            .chartXAxis { YearAgeAxis(ages: data.ages) }
+            .chartXAxis { yearAgeAxis(data.ages) }
             .chartYAxis {
                 AxisMarks { value in
                     AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15))
@@ -483,7 +480,7 @@ struct DepotDeltaChartCard: View {
                 }
             }
             .chartXSelection(value: $selectedYear)
-            .chartXAxis { YearAgeAxis(ages: ages) }
+            .chartXAxis { yearAgeAxis(ages) }
             .chartYAxis {
                 AxisMarks { value in
                     AxisGridLine().foregroundStyle(Color.secondary.opacity(0.15))

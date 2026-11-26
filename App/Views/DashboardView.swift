@@ -34,6 +34,7 @@ struct DashboardView: View {
                         }
                         ReportView(blocks: Array(blocks[split...]).withoutCharts(replaceCharts), comparison: comparison,
                                    subtitle: chartSubtitle)
+                    }
                     .padding()
                 } else if store.isLoading {
                     ProgressView("Datei wird gelesen und berechnet …")
