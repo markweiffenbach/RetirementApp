@@ -13,18 +13,21 @@ struct DashboardView: View {
                         if store.hasChanges {
                             ChangesBanner()
                         }
+                        QuickInputsCard()
                         // Zeitstrahl vor den Hinweisen am Ende des Dashboards
                         let split = current.dashboard.firstIndex { block in
                             if case .section(let title) = block { return title.uppercased().contains("HINWEIS") }
                             return false
                         } ?? current.dashboard.count
                         let comparison = store.hasChanges ? base.dashboard.tileValues : [:]
-                        ReportView(blocks: Array(current.dashboard[..<split]), comparison: comparison,
+                        let blocks = store.hasChanges ? current.dashboard.addingFileLines(from: base.dashboard)
+                                                      : current.dashboard
+                        ReportView(blocks: Array(blocks[..<split]), comparison: comparison,
                                    subtitle: chartSubtitle)
                         if !current.timeline.isEmpty {
                             TimelineCard(events: current.timeline)
                         }
-                        ReportView(blocks: Array(current.dashboard[split...]), comparison: comparison,
+                        ReportView(blocks: Array(blocks[split...]), comparison: comparison,
                                    subtitle: chartSubtitle)
                     }
                     .padding()
@@ -39,6 +42,141 @@ struct DashboardView: View {
 
     private var chartSubtitle: String {
         store.hasChanges ? "mit deinen Eingaben" : "berechnet aus deiner Datei · Stand \(Fmt.date(store.importedAt ?? Date()))"
+    }
+}
+
+/// Die zentralen Stellgrößen (erster Abschnitt im Blatt „Eingaben“) zum schnellen Durchspielen.
+struct QuickInputsCard: View {
+    @Environment(PlanStore.self) private var store
+    @State private var expanded = true
+
+    private var items: [InputItem] {
+        guard let inputs = store.document?.inputs, let section = inputs.first?.section else { return [] }
+        return inputs.filter { $0.section == section && $0.isEditable }
+    }
+
+    var body: some View {
+        if !items.isEmpty {
+            DisclosureGroup(isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(items) { item in
+                        QuickInputRow(item: item)
+                    }
+                    Text("Alle weiteren Annahmen im Reiter „Eingaben“.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.top, 10)
+            } label: {
+                HStack {
+                    Text(items.first?.section ?? "Stellgrößen").font(.headline)
+                    if store.isCalculating { ProgressView().padding(.leading, 4) }
+                }
+            }
+            .padding(14)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+}
+
+/// Eine Stellgröße mit Schieberegler (Zahlen), Stepper (Jahre) oder Auswahl.
+struct QuickInputRow: View {
+    @Environment(PlanStore.self) private var store
+    let item: InputItem
+    /// Wert während des Ziehens – gerechnet wird erst beim Loslassen.
+    @State private var dragValue: Double?
+
+    private var current: Double { store.value(of: item).number ?? 0 }
+    private var original: Double { item.original.number ?? 0 }
+
+    private var range: ClosedRange<Double> {
+        switch item.control {
+        case .percent(let minimum, let maximum):
+            return (minimum ?? min(0, original * 2))...(maximum ?? max(0.12, original * 2))
+        case .amount(_, let minimum, let maximum), .number(_, let minimum, let maximum):
+            let upper = maximum ?? max(original * 2, 1)
+            return (minimum ?? 0)...upper
+        default:
+            return 0...1
+        }
+    }
+
+    private var step: Double {
+        switch item.control {
+        case .percent: return 0.0025
+        default:
+            let span = range.upperBound - range.lowerBound
+            if span <= 50 { return 1 }
+            let raw = span / 100
+            let power = pow(10, floor(log10(raw)))
+            return [1.0, 2, 5, 10].map { $0 * power }.first { $0 >= raw } ?? raw
+        }
+    }
+
+    var body: some View {
+        switch item.control {
+        case .choice(let options):
+            HStack {
+                Text(item.label).font(.subheadline)
+                Spacer()
+                Picker(item.label, selection: Binding(
+                    get: { store.value(of: item).displayText },
+                    set: { store.setValue(.string($0), for: item) }
+                )) {
+                    ForEach(options, id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+            }
+        case .year(let minimum, let maximum):
+            Stepper(value: Binding(
+                get: { Int(current) },
+                set: { store.setValue(.number(Double($0)), for: item) }
+            ), in: Int(minimum ?? original - 15)...Int(maximum ?? original + 15)) {
+                HStack {
+                    Text(item.label).font(.subheadline)
+                    Spacer()
+                    Text(verbatim: String(Int(current)))
+                        .font(.subheadline.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(store.isChanged(item) ? Color.orange : Color.primary)
+                }
+            }
+        case .number(let unit, _, _) where original == original.rounded() && abs(original) < 1_000:
+            // Ganzzahlige Größen wie „Alter 95“: Stepper statt Regler
+            Stepper(value: Binding(
+                get: { Int(current) },
+                set: { store.setValue(.number(Double($0)), for: item) }
+            ), in: Int(original) - 30...Int(original) + 30) {
+                HStack {
+                    Text(item.label).font(.subheadline)
+                    Spacer()
+                    Text(verbatim: unit.isEmpty || unit == "-" ? String(Int(current)) : "\(Int(current)) \(unit)")
+                        .font(.subheadline.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(store.isChanged(item) ? Color.orange : Color.primary)
+                }
+            }
+        case .percent, .amount, .number:
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(item.label).font(.subheadline)
+                    Spacer()
+                    Text(verbatim: InputFormat.text(.number(dragValue ?? current), item))
+                        .font(.subheadline.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(store.isChanged(item) || dragValue != nil ? Color.orange : Color.primary)
+                }
+                Slider(value: Binding(
+                    get: { min(max(dragValue ?? current, range.lowerBound), range.upperBound) },
+                    set: { dragValue = ($0 / step).rounded() * step }
+                ), in: range) { editing in
+                    if !editing, let value = dragValue {
+                        store.setValue(.number(value), for: item)
+                        dragValue = nil
+                    }
+                }
+            }
+        default:
+            EmptyView()
+        }
     }
 }
 
@@ -201,6 +339,25 @@ struct ReportView: View {
         case .chart(let chart):
             ChartCard(model: chart, subtitle: subtitle,
                       height: chart.hasBars && chart.categories.count > 12 ? 320 : 260)
+        }
+    }
+}
+
+extension Array where Element == ReportBlock {
+    /// Ergänzt Liniendiagramme um den Verlauf laut Datei (grau gestrichelt), damit Änderungen sichtbar werden.
+    func addingFileLines(from base: [ReportBlock]) -> [ReportBlock] {
+        let baseCharts = Dictionary(base.charts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return map { block in
+            guard case .chart(var chart) = block, !chart.hasBars, let original = baseCharts[chart.id] else { return block }
+            let lines = original.series.filter { series in
+                series.kind == .line && series.values.compactMap { $0 }.count * 2 >= Swift.max(1, series.values.count)
+            }
+            guard !lines.isEmpty else { return block }
+            chart.series += lines.map { series in
+                ChartSeries(id: series.id + "|datei", name: "\(series.name) laut Datei", kind: .line, colorHex: "9E9E9E",
+                            lineWidth: 1.5, dash: .dashed, secondaryAxis: series.secondaryAxis, values: series.values)
+            }
+            return .chart(chart)
         }
     }
 }

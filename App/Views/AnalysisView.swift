@@ -8,6 +8,16 @@ struct AnalysisView: View {
     var body: some View {
         NavigationStack {
             List {
+                if let missing = store.document.map({ PlanAnalyses.missingNames(in: $0.workbook) }), !missing.isEmpty {
+                    Section {
+                        Label {
+                            Text(verbatim: "In der Datei fehlen benannte Bereiche, die die Analysen brauchen: \(missing.joined(separator: ", ")). Wurden sie im Sheet umbenannt? Bis dahin können Ergebnisse fehlen.")
+                                .font(.footnote)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        }
+                    }
+                }
                 Section {
                     if store.document?.hasMonteCarlo == true {
                         NavigationLink { MonteCarloReportView() } label: {
@@ -113,60 +123,132 @@ struct MonteCarloReportView: View {
 
 struct WorkStopFinderView: View {
     @Environment(PlanStore.self) private var store
-    @State private var candidates: [PlanAnalyses.WorkStopCandidate]?
+    @State private var useMonteCarlo = false
+    @State private var threshold = 0.8
+    @State private var candidates: [PlanAnalyses.WorkStopCandidate] = []
+    @State private var total = 0
+    @State private var finished = false
+
+    private var trigger: String { "\(store.revision)-\(useMonteCarlo)" }
+
+    private func passes(_ candidate: PlanAnalyses.WorkStopCandidate) -> Bool {
+        useMonteCarlo ? (candidate.probability ?? 0) >= threshold : candidate.metrics.reachesTarget
+    }
 
     var body: some View {
         List {
-            if let candidates {
-                let earliest = candidates.first { $0.metrics.reachesTarget }
+            Section {
+                Picker("Maßstab", selection: $useMonteCarlo) {
+                    Text("Feste Rendite").tag(false)
+                    Text("Monte Carlo").tag(true)
+                }
+                .pickerStyle(.segmented)
+                if useMonteCarlo {
+                    Picker("Mindestens", selection: $threshold) {
+                        Text("50 %").tag(0.5)
+                        Text("70 %").tag(0.7)
+                        Text("80 %").tag(0.8)
+                        Text("90 %").tag(0.9)
+                    }
+                    .pickerStyle(.segmented)
+                }
+            } footer: {
+                Text(useMonteCarlo
+                     ? "„Machbar“ heißt: In mindestens \(Fmt.percent(threshold, digits: 0)) der 1.000 Renditepfade reicht das Depot bis zum Zieljahr. Je Jahr wird die ganze Monte-Carlo-Rechnung durchlaufen – das dauert etwas."
+                     : "„Machbar“ heißt: Das Depot wird bis zum Zieljahr nie leer (feste Rendite).")
+            }
+
+            if !candidates.isEmpty {
+                let earliest = candidates.first(where: passes)
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Frühestes machbares Arbeitsende").font(.caption).foregroundStyle(.secondary)
-                        Text(verbatim: earliest.map { String($0.year) } ?? "keines im Suchbereich")
+                        Text(verbatim: earliest.map { String($0.year) } ?? (finished ? "keines im Suchbereich" : "…"))
                             .font(.largeTitle.bold())
-                        Text(verbatim: "„Machbar“ heißt: Das Depot wird bis zum Zieljahr \(candidates.first?.metrics.targetYear.map(String.init) ?? "") nie leer (feste Rendite).")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                     Chart(candidates) { candidate in
-                        BarMark(x: .value("Arbeitsende", candidate.year),
-                                y: .value("Depot im Zieljahr", max(0, candidate.metrics.depotAtTarget ?? 0)))
-                            .foregroundStyle(candidate.metrics.reachesTarget ? Color.green : Color.red.opacity(0.6))
+                        if useMonteCarlo {
+                            BarMark(x: .value("Arbeitsende", candidate.year),
+                                    y: .value("Erfolgswahrscheinlichkeit", (candidate.probability ?? 0) * 100))
+                                .foregroundStyle(passes(candidate) ? Color.green : Color.orange.opacity(0.7))
+                            RuleMark(y: .value("Schwelle", threshold * 100))
+                                .foregroundStyle(.secondary)
+                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        } else {
+                            BarMark(x: .value("Arbeitsende", candidate.year),
+                                    y: .value("Depot im Zieljahr", max(0, candidate.metrics.depotAtTarget ?? 0)))
+                                .foregroundStyle(passes(candidate) ? Color.green : Color.red.opacity(0.6))
+                        }
                     }
                     .yearAxis()
-                    .euroAxis()
-                    .frame(height: 220)
-                }
-                Section("Je Arbeitsende-Jahr (heutige €)") {
-                    ForEach(candidates) { candidate in
-                        HStack {
-                            Text(verbatim: String(candidate.year)).monospacedDigit().fontWeight(.semibold)
-                            Image(systemName: candidate.metrics.reachesTarget ? "checkmark.circle.fill" : "xmark.circle")
-                                .foregroundStyle(candidate.metrics.reachesTarget ? Color.green : Color.red)
-                            Spacer()
-                            VStack(alignment: .trailing) {
-                                Text(verbatim: "Zieljahr: \(Fmt.compact(candidate.metrics.depotAtTarget ?? 0))")
-                                    .font(.subheadline)
-                                if let year = candidate.metrics.depletionYear, !candidate.metrics.reachesTarget {
-                                    Text(verbatim: "leer ab \(year)").font(.caption).foregroundStyle(.red)
+                    .chartYAxis {
+                        AxisMarks { value in
+                            AxisGridLine()
+                            AxisValueLabel {
+                                if let amount = value.as(Double.self) {
+                                    Text(verbatim: useMonteCarlo ? "\(Int(amount)) %" : Fmt.compact(amount))
                                 }
                             }
                         }
                     }
+                    .frame(height: 220)
                 }
-            } else {
-                HStack {
-                    ProgressView()
-                    Text("Rechnet alle Jahre durch …").foregroundStyle(.secondary)
+            }
+
+            Section(useMonteCarlo ? "Je Arbeitsende-Jahr" : "Je Arbeitsende-Jahr (heutige €)") {
+                if !finished {
+                    HStack {
+                        ProgressView()
+                        Text(verbatim: total > 0 ? "Rechnet \(candidates.count) von \(total) …" : "Rechnet …")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(candidates) { candidate in
+                    HStack {
+                        Text(verbatim: String(candidate.year)).monospacedDigit().fontWeight(.semibold)
+                        Image(systemName: passes(candidate) ? "checkmark.circle.fill" : "xmark.circle")
+                            .foregroundStyle(passes(candidate) ? Color.green : Color.red)
+                        Spacer()
+                        VStack(alignment: .trailing) {
+                            if let probability = candidate.probability {
+                                Text(verbatim: "Monte Carlo: \(Fmt.percent(probability, digits: 0))").font(.subheadline)
+                            }
+                            Text(verbatim: "Depot Zieljahr: \(Fmt.compact(candidate.metrics.depotAtTarget ?? 0))")
+                                .font(useMonteCarlo ? .caption : .subheadline)
+                                .foregroundStyle(useMonteCarlo ? .secondary : .primary)
+                            if let year = candidate.metrics.depletionYear, !candidate.metrics.reachesTarget {
+                                Text(verbatim: "feste Rendite: leer ab \(year)").font(.caption).foregroundStyle(.red)
+                            }
+                        }
+                    }
                 }
             }
         }
         .navigationTitle("Frühestes Arbeitsende")
-        .task(id: store.revision) {
-            candidates = nil
-            candidates = await store.analyze { document, overrides in
-                PlanAnalyses.workStopCandidates(document.workbook, overrides: overrides)
+        .task(id: trigger) {
+            candidates = []
+            finished = false
+            let monteCarlo = useMonteCarlo
+            let cell = monteCarlo ? store.current.flatMap { PlanAnalyses.successProbabilityCell(in: $0.dashboard) } : nil
+            guard let plan = await store.analyze({ document, overrides in
+                PlanAnalyses.workStopYears(document.workbook, overrides: overrides)
+            }) ?? nil else {
+                finished = true
+                return
             }
+            total = plan.years.count
+            // Jahr für Jahr rechnen und sofort anzeigen
+            for year in plan.years {
+                if Task.isCancelled { return }
+                let input = plan.input
+                guard let candidate = await store.analyze({ document, overrides in
+                    PlanAnalyses.workStopCandidate(document.workbook, overrides: overrides, input: input, year: year,
+                                                   probabilityCell: cell)
+                }) else { break }
+                if Task.isCancelled { return }
+                candidates.append(candidate)
+            }
+            finished = true
         }
     }
 }

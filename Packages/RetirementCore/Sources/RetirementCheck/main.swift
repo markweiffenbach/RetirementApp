@@ -110,3 +110,18 @@ if arguments.contains("--bench") {
     }
     print(String(format: "5× PlanMetrics: %.3f s", Date().timeIntervalSince(t)))
 }
+
+if arguments.contains("--probability") {
+    let document = PlanDocument(workbook: model)
+    let snapshot = document.snapshot()
+    let cell = PlanAnalyses.successProbabilityCell(in: snapshot.dashboard)
+    print("Wahrscheinlichkeits-Zelle: \(cell.map { "\(model.sheets[$0.sheet].name)!\($0.a1)" } ?? "–"), fehlende Namen: \(PlanAnalyses.missingNames(in: model))")
+    if let plan = PlanAnalyses.workStopYears(model, overrides: [:]) {
+        let t = Date()
+        for year in plan.years.prefix(12) {
+            let c = PlanAnalyses.workStopCandidate(model, overrides: [:], input: plan.input, year: year, probabilityCell: cell)
+            print("  \(year): \(c.probability.map { String(format: "%.0f %%", $0 * 100) } ?? "–")")
+        }
+        print(String(format: "12 Jahre in %.1f s", Date().timeIntervalSince(t)))
+    }
+}

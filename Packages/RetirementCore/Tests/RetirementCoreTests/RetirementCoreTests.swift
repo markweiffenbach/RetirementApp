@@ -271,6 +271,18 @@ final class WorkbookTests: XCTestCase {
         XCTAssertEqual(PlanTimeline.compact(149_287), "149 Tsd. €")
     }
 
+    func testProbabilityHelpersAndMissingNames() throws {
+        XCTAssertEqual(PlanAnalyses.probabilityValue(.string("39%")) ?? -1, 0.39, accuracy: 1e-12)
+        XCTAssertEqual(PlanAnalyses.probabilityValue(.number(0.8)) ?? -1, 0.8, accuracy: 1e-12)
+        let model = try WorkbookLoader.load(data: SamplePlan.workbook())
+        XCTAssertEqual(PlanAnalyses.missingNames(in: model), [])
+        let plan = try XCTUnwrap(PlanAnalyses.workStopYears(model, overrides: [:]))
+        XCTAssertEqual(plan.years.first, 2027)
+        let candidate = PlanAnalyses.workStopCandidate(model, overrides: [:], input: plan.input, year: 2032)
+        XCTAssertEqual(candidate.metrics.workStopYear, 2032)
+        XCTAssertNil(candidate.probability)
+    }
+
     func testFixedFactsAreNotEditable() {
         XCTAssertTrue(PlanInputs.isFixedFact("Geburtsjahr Alex"))
         XCTAssertTrue(PlanInputs.isFixedFact("Alex: Rentenbeginn mit 63 (Jahr, mit Abschlag)"))

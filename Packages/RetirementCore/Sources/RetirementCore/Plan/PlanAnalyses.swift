@@ -50,22 +50,73 @@ public enum PlanAnalyses {
         public var id: Int { year }
         public let year: Int
         public let metrics: PlanMetrics
+        /// Erfolgswahrscheinlichkeit laut Monte Carlo (0…1), falls berechnet.
+        public let probability: Double?
     }
 
-    /// Rechnet jedes mögliche Arbeitsende-Jahr durch (ab Startjahr, höchstens 25 Jahre).
-    public static func workStopCandidates(_ workbook: WorkbookModel, overrides: [CellKey: Value]) -> [WorkStopCandidate] {
-        guard let input = PlanInputs.inputCell(forName: "WorkStopYear", in: workbook) else { return [] }
+    /// Benannte Zellen, die die Analysen brauchen.
+    public static let requiredNames = ["StartYear", "WorkStopYear", "ZielJahr", "EndYear", "RealReturn"]
+
+    /// Fehlende benannte Zellen (z. B. nach einer Umbenennung im Sheet).
+    public static func missingNames(in workbook: WorkbookModel) -> [String] {
+        var missing = requiredNames.filter { workbook.definedName($0) == nil }
+        if workbook.definedName("WorkStopYear") != nil, PlanInputs.inputCell(forName: "WorkStopYear", in: workbook) == nil {
+            missing.append("WorkStopYear (führt zu keiner Eingabezelle)")
+        }
+        return missing
+    }
+
+    /// Mögliche Arbeitsende-Jahre (ab Startjahr + 1, höchstens 25 Jahre, nicht nach dem Zieljahr)
+    /// und die Eingabezelle, die dafür verändert wird.
+    public static func workStopYears(_ workbook: WorkbookModel, overrides: [CellKey: Value]) -> WorkStopPlan? {
+        guard let input = PlanInputs.inputCell(forName: "WorkStopYear", in: workbook) else { return nil }
         let base = Calculation(workbook: workbook, overrides: overrides)
         let start = base.value(named: "StartYear")?.number.map { Int($0) } ?? Calendar.current.component(.year, from: Date())
         let target = base.value(named: "ZielJahr")?.number.map { Int($0) } ?? start + 30
-        var candidates: [WorkStopCandidate] = []
-        for year in (start + 1)...min(start + 25, target) {
-            var changed = overrides
-            changed[input] = .number(Double(year))
-            let calculation = Calculation(workbook: workbook, overrides: changed)
-            candidates.append(WorkStopCandidate(year: year, metrics: PlanMetrics.compute(calculation)))
+        guard target > start else { return nil }
+        return WorkStopPlan(input: input, years: Array((start + 1)...min(start + 25, target)))
+    }
+
+    public struct WorkStopPlan: Hashable, Sendable {
+        public let input: CellKey
+        public let years: [Int]
+    }
+
+    /// Rechnet ein Arbeitsende-Jahr durch; mit `probabilityCell` zusätzlich die Monte-Carlo-Wahrscheinlichkeit.
+    public static func workStopCandidate(_ workbook: WorkbookModel, overrides: [CellKey: Value], input: CellKey,
+                                         year: Int, probabilityCell: CellKey? = nil) -> WorkStopCandidate {
+        var changed = overrides
+        changed[input] = .number(Double(year))
+        let calculation = Calculation(workbook: workbook, overrides: changed)
+        let metrics = PlanMetrics.compute(calculation)
+        let probability = probabilityCell.flatMap { probabilityValue(calculation.value($0)) }
+        return WorkStopCandidate(year: year, metrics: metrics, probability: probability)
+    }
+
+    /// Rechnet jedes mögliche Arbeitsende-Jahr durch (feste Rendite).
+    public static func workStopCandidates(_ workbook: WorkbookModel, overrides: [CellKey: Value]) -> [WorkStopCandidate] {
+        guard let plan = workStopYears(workbook, overrides: overrides) else { return [] }
+        return plan.years.map { workStopCandidate(workbook, overrides: overrides, input: plan.input, year: $0) }
+    }
+
+    /// Zelle mit der Erfolgswahrscheinlichkeit: die Kachel „Erfolgswahrscheinlichkeit …“ im Dashboard.
+    public static func successProbabilityCell(in blocks: [ReportBlock]) -> CellKey? {
+        for block in blocks {
+            guard case .tiles(let tiles) = block else { continue }
+            if let tile = tiles.first(where: { $0.label.lowercased().contains("erfolgswahrscheinlichkeit") }) {
+                return tile.value.key
+            }
         }
-        return candidates
+        return nil
+    }
+
+    /// „39%“, „39 %“ oder 0,39 → 0,39.
+    public static func probabilityValue(_ value: Value) -> Double? {
+        switch value {
+        case .number(let number): return number > 1 ? number / 100 : number
+        case .string(let text): return Value.parseNumber(text.replacingOccurrences(of: " ", with: ""))
+        default: return nil
+        }
     }
 
     public struct ChoiceOutcome: Hashable, Sendable, Identifiable {
