@@ -1,0 +1,20 @@
+{
+  "name": "rentenplanung-web",
+  "version": "1.0.0",
+  "description": "Rentenplanung als Web-App (PWA) – rechnet lokal auf dem Gerät",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p .",
+    "check": "esbuild tools/check.ts --bundle --platform=node --outfile=.check.js --log-level=warning && node .check.js"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "chart.js": "^4.6.3"
+  },
+  "private": true
+}

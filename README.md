@@ -1,4 +1,10 @@
-# Rentenplanung – private iOS-App
+# Rentenplanung – private App fürs iPhone
+
+Es gibt zwei Varianten mit denselben Funktionen und demselben Rechenkern-Verhalten:
+
+* **Web-App (PWA, empfohlen)** im Ordner `web/`: läuft in Safari bzw. als App auf dem Home-Bildschirm, offline, ohne
+  Ablaufdatum und ohne Developer-Account. Siehe [Web-App](#web-app-pwa).
+* **Native iOS-App** (SwiftUI): muss mit kostenloser Apple-ID alle 7 Tage neu aufgespielt werden.
 
 Native iPhone-App (SwiftUI), die eure Excel-Rentenplanung als Datengrundlage nutzt und daraus
 Dashboards, Simulationen und Analysen macht. Die App ist komplett **offline**: Die Excel-Datei wird
@@ -6,8 +12,8 @@ auf dem iPhone importiert und verlässt das Gerät nie.
 
 > **Wichtig:** Dieses Repository enthält **keine** persönlichen Daten: keine Beträge, keine Namen,
 > keine Vertragsnummern. Die Testdaten sind frei erfunden. `.gitignore` blockiert Excel-/CSV-Dateien.
-> Trotzdem empfehle ich, das Repository auf **privat** zu stellen
-> (GitHub → Settings → General → Danger Zone → *Change visibility*).
+> Für GitHub Pages (Web-App) muss das Repository öffentlich sein (oder GitHub Pro) – das ist unbedenklich,
+> weil hier nur Programmcode liegt.
 
 ## Funktionen
 
@@ -167,3 +173,40 @@ Die App liest jede .xlsx-Datei. Besonders nutzt sie diese Blätter, wenn es sie 
 | **Updates-Log**, **Anleitung**, **Change-Log** | zum Nachlesen im Reiter „Daten“ |
 
 Benannte Bereiche wie `WorkStopYear`, `ZielJahr`, `EndYear` und `RealReturn` nutzen die Analysen.
+
+## Web-App (PWA)
+
+Die Web-App (`web/`) ist ein Nachbau der iOS-App in TypeScript: gleicher Formel-Rechenkern (liest alle Formeln der
+.xlsx und rechnet sie selbst), gleiche Reiter (Übersicht, Eingaben, Analysen, Jahre, Daten), gleiche Analysen.
+Mit der aktuellen Datei stimmen alle rund 122.000 Formelzellen mit Google Sheets überein (Reiter *Daten*).
+
+**Datenschutz**
+
+* Gehostet werden nur die Programmdateien (GitHub Pages). Die Excel-Datei wird auf dem Gerät gewählt und verlässt es nie.
+  Die Seite verbietet per Content-Security-Policy jede Netzwerkverbindung (`connect-src 'none'`).
+* Gespeichert wird in IndexedDB, verschlüsselt mit AES-256-GCM. Der Schlüssel wird mit **Face ID** entsperrt (Passkey mit
+  WebAuthn-Erweiterung PRF, ab iOS 18) oder alternativ mit einem **Passwort** (PBKDF2, 600.000 Runden).
+* Beim Verlassen der App wird sofort gesperrt: Schlüssel und entschlüsselte Daten werden aus dem Speicher entfernt,
+  im App-Umschalter ist nichts zu sehen.
+* Offline-fähig über einen Service Worker, der nur die Programmdateien zwischenspeichert.
+
+**Auf dem iPhone einrichten**
+
+1. In Safari die Adresse der Seite öffnen (GitHub Pages: `https://markweiffenbach.github.io/RetirementApp/`).
+2. Teilen → **Zum Home-Bildschirm**. Ab jetzt die App über das Symbol öffnen (wichtig: Daten der Home-Bildschirm-App
+   sind getrennt von Safari und werden nicht nach 7 Tagen gelöscht).
+3. **Mit Face ID schützen** wählen und die Excel-Datei aus der Dateien-App importieren.
+
+Wird das Symbol vom Home-Bildschirm gelöscht, sind die gespeicherten Daten weg – dann einfach neu importieren.
+
+**Entwicklung**
+
+```bash
+cd web
+npm ci
+npm run build                      # baut nach web/dist
+npm run check -- datei.xlsx --details   # Abgleich aller Formeln, Ausgabe bleibt lokal
+```
+
+**Veröffentlichen:** Der Workflow `.github/workflows/pages.yml` baut bei jedem Push und veröffentlicht über GitHub Pages
+(Einstellungen → Pages → Source: *GitHub Actions*). GitHub Pages braucht ein öffentliches Repository oder GitHub Pro.
