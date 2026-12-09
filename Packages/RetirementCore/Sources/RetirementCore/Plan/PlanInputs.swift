@@ -68,7 +68,7 @@ public enum PlanInputs {
     static func isFixedFact(_ label: String) -> Bool {
         let lower = label.lowercased()
         if lower.contains("geburtsjahr") { return true }
-        // „Mark: Rentenbeginn mit 63 (Jahr, mit Abschlag)“ – das Jahr steht fest, die Wahl 63/67 nicht
+        // „Person A: Rentenbeginn mit 63 (Jahr, mit Abschlag)“ – das Jahr steht fest, die Wahl 63/67 nicht
         if lower.contains("rentenbeginn mit 63 (jahr") || lower.contains("rentenbeginn mit 67 (jahr") { return true }
         return false
     }

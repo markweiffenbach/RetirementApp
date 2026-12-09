@@ -79,7 +79,7 @@ public enum PlanTimeline {
         }
     }
 
-    /// „Kapital Versorgungskonten (SAP, Fioneer)“ bleibt, „Zeitwertkonto brutto“ → „Zeitwertkonto“.
+    /// „Kapital Versorgungskonten (A, B)“ bleibt, „Zeitwertkonto brutto“ → „Zeitwertkonto“.
     static func cleanName(_ header: String) -> String {
         var name = header.trimmingCharacters(in: .whitespaces)
         for suffix in [" brutto", " netto"] where name.lowercased().hasSuffix(suffix) {

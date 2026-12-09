@@ -33,3 +33,8 @@ App/Info.plist
 
 # SwiftPM-Auflösung (wird lokal erzeugt)
 Packages/RetirementCore/Package.resolved
+
+# Web-App (PWA)
+web/node_modules/
+web/dist/
+.check.js
