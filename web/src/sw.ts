@@ -16,14 +16,17 @@ sw.addEventListener('install', (event: ExtendableEvent) => {
 
 sw.addEventListener('activate', (event: ExtendableEvent) => {
   event.waitUntil((async () => {
-    for (const key of await caches.keys()) if (key !== CACHE) await caches.delete(key);
+    for (const key of await caches.keys()) if (key.startsWith('rente-') && key !== CACHE) await caches.delete(key);
     await sw.clients.claim();
   })());
 });
 
 sw.addEventListener('fetch', (event: FetchEvent) => {
   const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== sw.location.origin) return;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== sw.location.origin) return;
+  // Die Gesundheits-App liegt im Unterordner gesundheit/ und hat einen eigenen Service Worker
+  if (url.pathname.startsWith(new URL('gesundheit/', sw.registration.scope).pathname)) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const isPage = request.mode === 'navigate';
