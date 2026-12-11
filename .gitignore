@@ -38,3 +38,11 @@ Packages/RetirementCore/Package.resolved
 web/node_modules/
 web/dist/
 .check.js
+
+# Gesundheits-App (PWA)
+health/node_modules/
+health/dist/
+health/.test.mjs
+# Austauschdateien enthalten (verschlüsselte) Gesundheitsdaten – nie ins Repository
+gesundheit-*.json
+*.gesundheit
