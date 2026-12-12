@@ -1,13 +1,11 @@
 name: Web-App veröffentlichen
 
-# Baut die Web-Apps und stellt sie über GitHub Pages bereit:
-#   web/    → Rentenplanung      (…/RetirementApp/)
-#   health/ → Gesundheit         (…/RetirementApp/gesundheit/)
-# Das Repository enthält keine persönlichen Daten – alle Daten werden nur auf dem Gerät erfasst bzw. importiert.
+# Baut die Web-App (web/) und stellt sie über GitHub Pages bereit.
+# Das Repository enthält keine persönlichen Daten – die Excel-Datei wird nur auf dem Gerät importiert.
 on:
   push:
     branches: [claude/ios-rentenplanung-app-ifoovm, main]
-    paths: ['web/**', 'health/**', '.github/workflows/pages.yml']
+    paths: ['web/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -36,15 +34,6 @@ jobs:
       - name: Bauen
         working-directory: web
         run: npm run build
-      - name: Gesundheit – Abhängigkeiten
-        working-directory: health
-        run: npm ci
-      - name: Gesundheit – Typen prüfen und testen
-        working-directory: health
-        run: npm run typecheck && npm test
-      - name: Gesundheit – bauen
-        working-directory: health
-        run: npm run build && cp -r dist ../web/dist/gesundheit
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist

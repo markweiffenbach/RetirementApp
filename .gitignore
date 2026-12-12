@@ -3,8 +3,6 @@
 # Die Excel-Datei wird ausschließlich auf dem iPhone importiert.
 # ---------------------------------------------------------------
 *.xlsx
-# Ausnahme: Testdatei mit frei erfundenen Daten für den Excel-Import der Gesundheits-App
-!health/tests/fixtures/beispiel.xlsx
 *.xlsm
 *.xls
 *.csv
@@ -40,11 +38,3 @@ Packages/RetirementCore/Package.resolved
 web/node_modules/
 web/dist/
 .check.js
-
-# Gesundheits-App (PWA)
-health/node_modules/
-health/dist/
-health/.test.mjs
-# Austauschdateien enthalten (verschlüsselte) Gesundheitsdaten – nie ins Repository
-gesundheit-*.json
-*.gesundheit
