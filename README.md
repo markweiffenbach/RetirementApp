@@ -227,6 +227,15 @@ Vorsorgeuntersuchungen für mehrere Personen erfassen, verständlich auswerten u
 | **Vorsorge** | Check-up, Hautkrebs-Screening, Darmkrebs-Vorsorge, Prostata/Mammographie usw. mit Fälligkeit; ärztlich empfohlene Termine haben Vorrang |
 | **Daten** | Personen (Geburtsdatum, Geschlecht für Referenzbereiche, Größe für BMI, besondere Umstände), Austausch, Datenschutz, Hinweise |
 
+**Excel-Import (wie bei der Renten-App):** *Daten → Aus Excel-Datei übernehmen* liest eine .xlsx-Datei, z. B. `Gesundheit.xlsx`
+aus Google Drive (Dateien-App → Durchsuchen → Drive). Erkannt werden die Blätter **Personen** (Name, Geburtsdatum, Geschlecht,
+Größe, ja/nein für chronische Erkrankung, FSME-Gebiet, Fernreisen), **Impfungen** (Person, Datum, Impfung gegen, Impfstoff, Charge,
+Arzt/Ort, Hinweis), **Blutwerte** (Person, Datum, Wert, Ergebnis, Einheit, Referenz von/bis, Labor, Hinweis – eine Zeile je Wert)
+und **Vorsorge** (Person, Datum, Untersuchung, Ergebnis, nächster Termin, Hinweis). Spaltenreihenfolge und Überschriftenzeile sind frei.
+Die App zeigt vorher, was neu, geändert oder entfernt wird. Jede Zeile bekommt eine feste ID – erneutes Übernehmen erzeugt keine
+Doppelungen, in der Datei gelöschte Zeilen verschwinden auch in der App, direkt in der App erfasste Einträge bleiben unberührt
+(`health/src/core/xlsximport.ts`). Die Datei wird nur auf dem iPhone gelesen.
+
 **Bewertung:** Steht ein Referenzbereich auf dem Befund, nutzt die App diesen; sonst übliche Richtwerte (`health/src/core/analytes.ts`).
 Für Blutdruck, Blutzucker, HbA1c, Cholesterin, Vitamin D, eGFR, BMI gelten medizinische Stufen. Gängige Einheiten werden
 umgerechnet (z. B. mmol/l ↔ mg/dl). Impfregeln: `health/src/core/vaccines.ts`, Vorsorge: `health/src/core/checkups.ts`.
