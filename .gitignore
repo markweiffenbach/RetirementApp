@@ -3,6 +3,8 @@
 # Die Excel-Datei wird ausschließlich auf dem iPhone importiert.
 # ---------------------------------------------------------------
 *.xlsx
+# Ausnahme: Testdatei mit frei erfundenen Daten für den Excel-Import der Gesundheits-App
+!health/tests/fixtures/beispiel.xlsx
 *.xlsm
 *.xls
 *.csv
