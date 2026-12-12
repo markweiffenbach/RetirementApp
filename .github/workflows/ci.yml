@@ -36,3 +36,23 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -quiet \
             CODE_SIGNING_ALLOWED=NO
+
+  health-web:
+    name: Gesundheits-App prüfen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - working-directory: health
+        run: npm ci
+      - name: Typen prüfen
+        working-directory: health
+        run: npm run typecheck
+      - name: Tests (nur erfundene Testdaten)
+        working-directory: health
+        run: npm test
+      - name: Bauen
+        working-directory: health
+        run: npm run build
