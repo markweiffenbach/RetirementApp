@@ -256,3 +256,7 @@ table.grid th { font-weight: 600; white-space: normal; max-width: 110px; vertica
 .prose p { font-size: 15px; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
 code { font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
 .group-body > .row.plain { padding: 10px 16px; }
+
+/* Hinweis auf eine neue Version */
+.update-toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 80px); transform: translateX(-50%); background: rgba(30,30,30,0.92); color: #fff; padding: 10px 16px; border-radius: 20px; display: flex; gap: 8px; align-items: center; z-index: 90; font-size: 14px; max-width: 90vw; }
+.update-toast button { background: none; border: 0; color: #0a84ff; font: inherit; font-weight: 600; padding: 0 0 0 4px; cursor: pointer; }

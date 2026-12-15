@@ -24,7 +24,9 @@ sw.addEventListener('activate', (event: ExtendableEvent) => {
 
 sw.addEventListener('fetch', (event: FetchEvent) => {
   const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== sw.location.origin) return;
+  // Nur Anfragen dieser App: Unter markweiffenbach.github.io laufen weitere Apps mit eigenem Zwischenspeicher
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== sw.location.origin || !url.pathname.startsWith(new URL(sw.registration.scope).pathname)) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const isPage = request.mode === 'navigate';
