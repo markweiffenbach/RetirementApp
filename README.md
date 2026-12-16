@@ -193,6 +193,14 @@ Mit der aktuellen Datei stimmen alle rund 122.000 Formelzellen mit Google Sheets
   im App-Umschalter ist nichts zu sehen.
 * Offline-fähig über einen Service Worker, der nur die Programmdateien zwischenspeichert.
 
+**Szenario als Excel-Datei** (Reiter *Eingaben*, sobald etwas geändert ist)
+
+Die App nimmt die importierte Datei und setzt die geänderten Eingaben als neue Zellwerte ein (`web/src/core/xlsxpatch.ts`).
+Formeln, Formate, Diagramme und alle Blätter bleiben unverändert. Die Ergebnisse der Formelzellen schreibt die App mit
+ihrem eigenen Rechenkern neu (so stimmen auch Vorschauen ohne Neuberechnung), und `fullCalcOnLoad` lässt Excel und Google
+Tabellen beim Öffnen ohnehin neu rechnen. Die Datei wird im Hintergrund vorbereitet, weil Safari das Teilen-Menü nur
+direkt im Tipp öffnet. Soll ein Szenario die neue Grundlage werden, ersetzt man damit die Datei in Google Drive.
+
 **Auf dem iPhone einrichten**
 
 1. In Safari die Adresse der Seite öffnen (GitHub Pages: `https://markweiffenbach.github.io/RetirementApp/`).

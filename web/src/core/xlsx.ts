@@ -64,6 +64,9 @@ export class ZipArchive {
 
   has(path: string): boolean { return this.find(path) !== undefined; }
 
+  /** Alle Einträge in der Reihenfolge des Archivs. */
+  names(): string[] { return [...this.entries.keys()]; }
+
   private find(path: string): ZipEntry | undefined {
     return this.entries.get(path) ?? this.lower.get(path.toLowerCase());
   }
@@ -253,7 +256,10 @@ export class XLSXPackage {
   sharedStrings: string[] = [];
   private sheetPaths = new Map<string, string>();
 
-  private constructor(private archive: ZipArchive) {}
+  private constructor(readonly archive: ZipArchive) {}
+
+  /** Pfad des Tabellenblatts im Archiv, z. B. xl/worksheets/sheet2.xml */
+  sheetPath(name: string): string | undefined { return this.sheetPaths.get(name); }
 
   static async open(bytes: Uint8Array): Promise<XLSXPackage> {
     let archive: ZipArchive;

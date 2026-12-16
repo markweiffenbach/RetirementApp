@@ -216,6 +216,7 @@ function inputSections(current: PlanSnapshot, base: PlanSnapshot): Node[] {
         h('div', { class: 'grow' }, h('div', null, item.label),
           h('div', { class: 'caption' }, `Datei: ${inputText(item.original, item)} → ${inputText(store.valueOf(item), item)}`)),
         h('button', { class: 'icon-button', 'aria-label': 'Zurücksetzen', onclick: () => store.reset(item) }, icon('undo'))))));
+      out.push(scenarioExportSection());
     }
   }
   order.forEach((name, index) => {
@@ -405,6 +406,28 @@ function centralRow(item: InputItem): HTMLElement {
     wrap.append(h('button', { class: 'link-button small', onclick: () => { hint.hidden = !hint.hidden; } }, icon('info', 'icon tiny'), ' Hinweis'), hint);
   }
   return wrap;
+}
+
+/** Szenario als Excel-Datei: die importierte Datei mit den geänderten Eingaben, Excel/Google rechnen beim Öffnen neu. */
+function scenarioExportSection(): HTMLElement {
+  store.prepareScenarioFile();
+  const file = store.scenarioFile;
+  const share = async () => {
+    if (!file) return;
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: file.name }); } catch (e) { if (!(e instanceof DOMException && e.name === 'AbortError')) alert('Teilen nicht möglich.'); }
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const a = h('a', { href: url, download: file.name }) as HTMLAnchorElement;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+  return section('Als Excel-Datei',
+    h('button', { class: 'row link', disabled: !file, onclick: () => { void share(); } }, icon('upload', 'icon accent'),
+      file ? ' Szenario als Excel-Datei sichern' : store.scenarioFileError ? ' Excel-Datei nicht möglich' : ' Excel-Datei wird vorbereitet …'),
+    store.scenarioFileError ? h('div', { class: 'row red small' }, store.scenarioFileError) : null,
+    h('div', { class: 'row caption' }, 'Deine importierte Datei mit diesen geänderten Eingaben. Formeln, Formate und alle Blätter bleiben erhalten; Excel und Google Tabellen rechnen beim Öffnen neu. Soll das Szenario deine neue Grundlage werden, ersetze damit die Datei in Google Drive.'));
 }
 
 function saveScenarioDialog() {

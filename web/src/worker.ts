@@ -3,12 +3,13 @@
 import { Calculation, numKey } from './core/calc';
 import { consistencySummary, runConsistency } from './core/consistency';
 import { loadWorkbook } from './core/loader';
-import { Workbook, parseKey } from './core/model';
+import { CK, Workbook, parseKey } from './core/model';
 import {
   CHANGELOG_SHEET, GUIDE_SHEET, InputItem, MONTE_CARLO_SHEET, DASHBOARD_SHEET, inputItems, isEditable, missingNames, paragraphs,
   pensionCombinations, snapshot, stressTest, updatesLog, workStopCandidate, workStopYears,
 } from './core/plan';
-import { StoredValue, Value, loadValue } from './core/values';
+import { StoredValue, Value, loadValue, storeValue } from './core/values';
+import { a1 } from './core/xlsx';
 
 let workbook: Workbook | null = null;
 let inputs: InputItem[] = [];
@@ -70,6 +71,19 @@ const handlers: Record<string, (p: any) => unknown | Promise<unknown>> = {
   },
   stressTest(p: { overrides: Overrides; startYear: number; years: number; crashReturn: number }) {
     return stressTest(need(), toMap(p.overrides), p.startYear, p.years, p.crashReturn);
+  },
+  /** Ergebnisse aller Formelzellen mit den Änderungen (für den Szenario-Export). */
+  formulaResults(p: { overrides: Overrides }) {
+    const wb = need();
+    const calc = new Calculation(wb, toMap(p.overrides));
+    const out: { sheet: string; address: string; value: StoredValue }[] = [];
+    wb.sheets.forEach((sheet, si) => {
+      for (const cell of sheet.cells) {
+        if (cell.kind === CK.Const) continue;
+        out.push({ sheet: sheet.name, address: a1(cell.row, cell.column), value: storeValue(calc.value(si, cell.row, cell.column)) });
+      }
+    });
+    return out;
   },
   clear() {
     workbook = null;

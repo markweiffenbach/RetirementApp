@@ -3,6 +3,7 @@ import type { InputItem, LogEntry, PlanSnapshot, TextParagraph, WorkStopCandidat
 import type { Mismatch } from '../core/consistency';
 import { StoredValue, Value, loadValue, storeValue, valuesEqual } from '../core/values';
 import { a1 } from '../core/xlsx';
+import { patchWorkbook } from '../core/xlsxpatch';
 import { Vault } from './vault';
 
 export interface WorkbookInfo {
@@ -250,6 +251,41 @@ export class PlanStore {
       if (token === this.recalcToken) { this.isCalculating = false; this.emit(); }
     };
     if (immediately) void run(); else this.recalcTimer = window.setTimeout(run, 350);
+  }
+
+  // ---------- Szenario als Excel-Datei ----------
+
+  /** Fertige Datei für „Als Excel-Datei sichern“ (wird vorab erstellt, weil Safari das Teilen-Menü nur direkt im Tipp öffnet). */
+  scenarioFile: File | null = null;
+  scenarioFileError: string | null = null;
+  private exportKey = '';
+  private exportTimer = 0;
+
+  /** Erstellt die Szenario-Datei im Hintergrund, sobald sich die Änderungen eine Weile nicht mehr ändern. */
+  prepareScenarioFile() {
+    const changes = this.changes();
+    const key = JSON.stringify(changes);
+    if (!changes.length || key === this.exportKey) return;
+    this.exportKey = key;
+    this.scenarioFile = null;
+    this.scenarioFileError = null;
+    window.clearTimeout(this.exportTimer);
+    this.exportTimer = window.setTimeout(async () => {
+      try {
+        const data = await this.vault.get('workbook.xlsx');
+        if (!data) throw new Error('Keine gespeicherte Datei – bitte die Excel-Datei neu importieren.');
+        const results = await this.worker.call<{ sheet: string; address: string; value: StoredValue }[]>('formulaResults', { overrides: this.overrideList() });
+        if (key !== this.exportKey) return;
+        const bytes = await patchWorkbook(data, changes, results);
+        if (key !== this.exportKey) return;
+        const meta = await this.vault.getJSON<{ fileName?: string }>('meta');
+        const base = (meta?.fileName ?? 'Rentenplanung.xlsx').replace(/\.xlsx$/i, '').replace(/ - Szenario$/, '');
+        this.scenarioFile = new File([bytes as BlobPart], `${base} - Szenario.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      } catch (e) {
+        if (key === this.exportKey) this.scenarioFileError = message(e);
+      }
+      if (key === this.exportKey) this.emit();
+    }, 600);
   }
 
   changes(): ScenarioChange[] {
