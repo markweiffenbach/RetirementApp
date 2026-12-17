@@ -5,7 +5,7 @@ import { StoredValue, Value, loadValue, storeValue, valuesEqual } from '../core/
 import { a1 } from '../core/xlsx';
 import { patchWorkbook } from '../core/xlsxpatch';
 import { SCENARIO_SHEET, ScenarioRecord, mergeScenarios, scenarioRows } from '../core/scenariosheet';
-import { Vault } from './vault';
+import { Vault } from '../shared/vault';
 
 export interface WorkbookInfo {
   sheetCount: number; sheetNames: string[]; editableInputs: number; hasDashboard: boolean; hasMonteCarlo: boolean; missingNames: string[];

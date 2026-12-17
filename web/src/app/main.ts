@@ -2,8 +2,10 @@
 import { destroyCharts } from './charts';
 import { h, icon } from './dom';
 import { message, store } from './store';
-import { VaultError, platformAuthenticatorAvailable } from './vault';
+import { VaultError, platformAuthenticatorAvailable } from '../shared/vault';
 import { Page, analysisPage, dashboardPage, dataPage, inputsPage, setNavigator, yearsPage } from './views';
+import { isPersisted, persistenceText } from '../shared/persist';
+import { requestPersistence } from '../shared/persist';
 
 type Tab = 'dashboard' | 'inputs' | 'analysis' | 'years' | 'data';
 const TABS: { id: Tab; label: string; icon: string; page: () => Page }[] = [
@@ -45,7 +47,7 @@ function render() {
   const page = screen === 'app' && store.hasPlan ? currentPage() : null;
   if (main && page) scrollPositions.set(main.dataset.page ?? '', main.scrollTop);
   destroyCharts();
-  if (screen === 'boot') root.replaceChildren(h('div', { class: 'center-screen' }, h('span', { class: 'spinner' })));
+  if (screen === 'boot') root.replaceChildren(h('div', { class: 'center-screen', role: 'main' }, h('span', { class: 'spinner' })));
   else if (screen === 'setup') root.replaceChildren(setupScreen());
   else if (screen === 'locked') root.replaceChildren(lockScreen());
   else if (!store.hasPlan) root.replaceChildren(importScreen());
@@ -92,7 +94,7 @@ function setupScreen(): HTMLElement {
     if (pw1.value !== pw2.value) { lockMessage = 'Die Passwörter stimmen nicht überein.'; render(); return; }
     await withBusy(async () => { await store.vault.setUpWithPassword(pw1.value); await enterApp(); });
   } }, 'Mit Passwort schützen'));
-  return h('div', { class: 'lock-screen' },
+  return h('div', { class: 'lock-screen', role: 'main' },
     h('div', { class: 'lock-hero' }, icon('shield', 'icon hero')),
     h('h1', null, 'Rentenplanung'),
     h('p', { class: 'sub center' }, 'Einmal einrichten: Eure Daten werden auf diesem iPhone verschlüsselt gespeichert und nur mit Face ID (oder einem Passwort) geöffnet.'),
@@ -118,7 +120,7 @@ function lockScreen(): HTMLElement {
   const pw = h('input', { type: 'password', class: 'text', placeholder: 'Passwort', autocomplete: 'current-password',
     onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') unlockPassword(); } }) as HTMLInputElement;
   const unlockPassword = () => withBusy(async () => { await store.vault.unlockWithPassword(pw.value); await enterApp(); });
-  const view = h('div', { class: 'lock-screen' },
+  const view = h('div', { class: 'lock-screen', role: 'main' },
     h('div', { class: 'lock-hero' }, icon('shield', 'icon hero')),
     h('h1', null, 'Rentenplanung'),
     h('p', { class: 'sub center' }, 'Eure Daten liegen verschlüsselt nur auf diesem iPhone.'),
@@ -153,7 +155,7 @@ async function enterApp() {
   screen = 'app';
   lockMessage = null;
   render();
-  void navigator.storage?.persist?.();
+  void requestPersistence();
   await store.loadStoredPlan();
   render();
 }
@@ -200,7 +202,7 @@ function pickFile() {
 fileInput.addEventListener('cancel', () => { pickingFileSince = 0; });
 
 function importScreen(): HTMLElement {
-  return h('div', { class: 'page import' },
+  return h('div', { class: 'page import', role: 'main' },
     h('div', { class: 'lock-hero' }, icon('doc', 'icon hero')),
     h('h1', { class: 'center' }, 'Rentenplanung importieren'),
     h('p', { class: 'sub' }, 'Wählt eure Rentenplanung als Excel-Datei (.xlsx) aus der Dateien-App – etwa aus Google Drive oder iCloud Drive. Die App liest alle Formeln und rechnet sie selbst auf dem iPhone nach – genau wie Google Sheets bzw. Excel.'),
@@ -225,6 +227,7 @@ function securityInfo(): HTMLElement {
       h('div', { class: 'row plain' }, icon('phone', 'icon accent'), 'Daten nur auf diesem Gerät, verschlüsselt (AES-256)'),
       h('div', { class: 'row plain' }, icon('wifioff', 'icon accent'), 'Kein Netzwerkzugriff, keine Cloud, kein Tracking'),
       h('div', { class: 'row plain' }, icon('face', 'icon accent'), `Sperre bei jedem Öffnen: ${[m.passkey ? 'Face ID' : '', m.password ? 'Passwort' : ''].filter(Boolean).join(' oder ')}`));
+    methods.append(h('div', { class: 'row caption' }, persistenceText(await isPersisted())));
     if (!m.password) {
       methods.append(h('button', { class: 'row link', onclick: addPassword }, icon('key', 'icon accent'), ' Zusätzlich ein Passwort festlegen (falls Face ID nicht geht)'));
     }
@@ -235,7 +238,7 @@ function securityInfo(): HTMLElement {
       }) }, icon('face', 'icon accent'), ' Face ID einrichten'));
     }
   });
-  return h('section', { class: 'group' }, h('h3', { class: 'group-title' }, 'Datenschutz'), methods);
+  return h('section', { class: 'group' }, h('h2', { class: 'group-title' }, 'Datenschutz'), methods);
 }
 
 function addPassword() {

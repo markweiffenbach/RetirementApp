@@ -131,3 +131,15 @@ Zum Aufräumen:
    native App „Rentenplanung“ löschen. Ihre Daten lagen nur in ihr selbst und werden mitgelöscht.
 3. Optional in Xcode bzw. unter *Einstellungen → Allgemein → VPN und Geräteverwaltung* das Entwicklerprofil entfernen.
 
+
+## Gemeinsame Bausteine
+
+`web/src/shared/` ist in allen fünf Apps (Renten, Gesundheit, Notfall, Fristen, Versicherungen) identisch:
+verschlüsselte Ablage (`vault.ts`), Austauschdatei (`sealed.ts`), Zusammenführen (`merge.ts`),
+Excel-Schreiber (`xlsxwrite.ts`) und dauerhafter Speicher (`persist.ts`). Was jede App über sich angibt
+(Name der Datenbank, Passkey-Kennung, Format der Austauschdatei), steht in `web/src/app/config.ts` und darf
+sich nie ändern.
+
+`npm test` prüft zuerst, dass `src/shared/` zur Prüfsummen-Liste passt. Bei einer gewollten Änderung:
+`node tools/shared.mjs stamp`, dann `node tools/shared.mjs sync ../notfall ../fristen …` in die anderen Apps
+kopieren und dort jeweils testen.

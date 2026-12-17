@@ -24,7 +24,7 @@ const chartHasBars = (c: ChartModel) => c.series.some((s) => s.kind === 'bar');
 function card(...children: (Node | null | false)[]): HTMLElement { return h('div', { class: 'card' }, ...children); }
 function spinner(text?: string): HTMLElement { return h('div', { class: 'progress' }, h('span', { class: 'spinner' }), text ? h('span', null, text) : null); }
 function section(title: string | null, ...children: (Node | null | false)[]): HTMLElement {
-  return h('section', { class: 'group' }, title ? h('h3', { class: 'group-title' }, title) : null, h('div', { class: 'group-body' }, ...children));
+  return h('section', { class: 'group' }, title ? h('h2', { class: 'group-title' }, title) : null, h('div', { class: 'group-body' }, ...children));
 }
 function row(label: string, value: string, cls = ''): HTMLElement {
   return h('div', { class: 'row ' + cls }, h('span', { class: 'row-label' }, label), h('span', { class: 'row-value' }, value));
@@ -389,7 +389,7 @@ function centralRow(item: InputItem): HTMLElement {
     }
     const head = header(inputText(current, item));
     const valueLabel = head.querySelector('strong')!;
-    const slider = h('input', { type: 'range', class: 'slider', min: lo, max: hi, step, value: Math.min(Math.max(current, lo), hi),
+    const slider = h('input', { type: 'range', class: 'slider', 'aria-label': item.label, min: lo, max: hi, step, value: Math.min(Math.max(current, lo), hi),
       oninput: (e: Event) => {
         const v = Math.round(Number((e.target as HTMLInputElement).value) / step) * step;
         valueLabel.textContent = inputText(v, item);
@@ -630,7 +630,7 @@ const stressPage = (): Page => ({
           { id: 'base', name: 'Ohne Crash', kind: 'line', colorHex: '2E75B6', lineWidth: 2, dash: 'dashed', secondaryAxis: false, values: years.map((y) => base.get(y) ?? null) },
         ] }, `feste Rendite, in den Crash-Jahren ${Fmt.percent(s.crashReturn, 0)} real`);
     }
-    const slider = h('input', { type: 'range', class: 'slider', min: -0.5, max: 0, step: 0.01, value: s.crashReturn,
+    const slider = h('input', { type: 'range', class: 'slider', 'aria-label': 'Rendite in den Crash-Jahren', min: -0.5, max: 0, step: 0.01, value: s.crashReturn,
       oninput: (e: Event) => { valueLabel.textContent = Fmt.percent(Number((e.target as HTMLInputElement).value), 1); },
       onchange: (e: Event) => { s.crashReturn = Number((e.target as HTMLInputElement).value); rerender(); } });
     const valueLabel = h('strong', { class: 'num' }, Fmt.percent(s.crashReturn, 1));

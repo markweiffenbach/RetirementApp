@@ -134,6 +134,10 @@ export function inputItems(wb: Workbook): InputItem[] {
     const hint = concatText(sheet.cell(row, 5)?.cached ?? null);
     let control = makeControl(valueCell.kind === CK.Const, valueCell.value, unit, sheet.validation(row, 3),
       compared.get(keyString(key)) ?? new Set(), wb.style(valueCell));
+    // Jahreszahl ohne Einheit „Jahr“, aber mit „(Jahr)“ in der Beschriftung: als Jahr zeigen (2032 statt 2.032).
+    if (control.type === 'number' && !unit && /\(jahr\)/i.test(label) && Number.isInteger(valueCell.value) && (valueCell.value as number) >= 1900 && (valueCell.value as number) <= 2200) {
+      control = { type: 'year', min: control.min, max: control.max };
+    }
     if (control.type !== 'computed' && isFixedFact(label)) control = { type: 'fixed' };
     const original = valueCell.kind === CK.Const ? valueCell.value : valueCell.cached;
     items.push({ key, id: keyString(key), section, label, unit, hint, control, original });
