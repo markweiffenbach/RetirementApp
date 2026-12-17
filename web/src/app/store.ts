@@ -4,6 +4,7 @@ import type { Mismatch } from '../core/consistency';
 import { StoredValue, Value, loadValue, storeValue, valuesEqual } from '../core/values';
 import { a1 } from '../core/xlsx';
 import { patchWorkbook } from '../core/xlsxpatch';
+import { SCENARIO_SHEET, ScenarioRecord, mergeScenarios, scenarioRows } from '../core/scenariosheet';
 import { Vault } from './vault';
 
 export interface WorkbookInfo {
@@ -14,6 +15,7 @@ export interface ScenarioChange { sheet: string; address: string; label: string;
 export interface SavedScenario { id: string; name: string; changes: ScenarioChange[]; createdAt: number }
 
 type Listener = () => void;
+export type ExportKind = 'scenario' | 'backup';
 
 class WorkerClient {
   private worker: Worker | null = null;
@@ -108,6 +110,7 @@ export class PlanStore {
       if (!data) return;
       this.importedAt = (await this.vault.getJSON<{ importedAt: number }>('meta'))?.importedAt ?? null;
       this.savedScenarios = (await this.vault.getJSON<SavedScenario[]>('scenarios')) ?? [];
+      this.backupAt = (await this.vault.getJSON<{ at: number }>('backup'))?.at ?? null;
       const changes = (await this.vault.getJSON<ScenarioChange[]>('changes')) ?? [];
       await this.apply(data, changes);
     } catch (e) {
@@ -122,6 +125,10 @@ export class PlanStore {
       const previous = this.base ? this.changes() : (await this.vault.getJSON<ScenarioChange[]>('changes')) ?? [];
       await this.apply(data.slice(), previous);
       await this.vault.put('workbook.xlsx', data);
+      // Szenarien aus dem Blatt „App-Szenarien“ übernehmen (nur beim Import, nicht bei jedem Start)
+      const merged = mergeScenarios(this.savedScenarios, this.fileScenarios, (x) => ({ ...x, id: crypto.randomUUID() }));
+      if (merged.added) { this.savedScenarios = merged.list; await this.vault.putJSON('scenarios', this.savedScenarios); }
+      this.importedScenarios = merged.added;
       this.importedAt = Date.now();
       await this.vault.putJSON('meta', { importedAt: this.importedAt, fileName: file.name });
       this.errorMessage = null;
@@ -137,7 +144,8 @@ export class PlanStore {
     this.emit();
     try {
       const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
-      const loaded = await this.worker.call<{ info: WorkbookInfo; inputs: InputItem[] }>('load', { bytes: buffer }, [buffer]);
+      const loaded = await this.worker.call<{ info: WorkbookInfo; inputs: InputItem[]; scenarios: ScenarioRecord[] }>('load', { bytes: buffer }, [buffer]);
+      this.fileScenarios = loaded.scenarios;
       this.info = loaded.info;
       this.inputs = loaded.inputs;
       this.progress = 'Rechne …';
@@ -253,39 +261,75 @@ export class PlanStore {
     if (immediately) void run(); else this.recalcTimer = window.setTimeout(run, 350);
   }
 
-  // ---------- Szenario als Excel-Datei ----------
+  // ---------- Excel-Dateien zum Sichern ----------
 
-  /** Fertige Datei für „Als Excel-Datei sichern“ (wird vorab erstellt, weil Safari das Teilen-Menü nur direkt im Tipp öffnet). */
-  scenarioFile: File | null = null;
-  scenarioFileError: string | null = null;
-  private exportKey = '';
-  private exportTimer = 0;
+  /** Szenarien, die beim letzten Laden im Blatt „App-Szenarien“ standen, und wie viele davon neu waren. */
+  private fileScenarios: ScenarioRecord[] = [];
+  importedScenarios = 0;
 
-  /** Erstellt die Szenario-Datei im Hintergrund, sobald sich die Änderungen eine Weile nicht mehr ändern. */
-  prepareScenarioFile() {
-    const changes = this.changes();
-    const key = JSON.stringify(changes);
-    if (!changes.length || key === this.exportKey) return;
-    this.exportKey = key;
-    this.scenarioFile = null;
-    this.scenarioFileError = null;
-    window.clearTimeout(this.exportTimer);
-    this.exportTimer = window.setTimeout(async () => {
+  /**
+   * Vorbereitete Dateien (Safari öffnet das Teilen-Menü nur direkt im Tipp, daher vorab im Hintergrund):
+   * „scenario“ = Datei mit den geänderten Eingaben, „backup“ = unveränderte Datei; beide mit dem Blatt „App-Szenarien“.
+   */
+  private exports: Record<ExportKind, { key: string; file: File | null; error: string | null; timer: number }> = {
+    scenario: { key: '', file: null, error: null, timer: 0 },
+    backup: { key: '', file: null, error: null, timer: 0 },
+  };
+
+  exportFile(kind: ExportKind): { file: File | null; error: string | null } {
+    const e = this.exports[kind];
+    return { file: e.file, error: e.error };
+  }
+
+  /** Alles, was ins Blatt „App-Szenarien“ kommt: gespeicherte Szenarien und (bei der Sicherung) die ungespeicherten Änderungen. */
+  private scenarioRecords(kind: ExportKind): ScenarioRecord[] {
+    const list: ScenarioRecord[] = this.savedScenarios.map((s) => ({ name: s.name, createdAt: s.createdAt, changes: s.changes }));
+    const current = this.changes();
+    const sig = (c: ScenarioChange[]) => JSON.stringify(c.map((x) => [x.sheet, x.address, x.value]).sort());
+    const known = new Set(list.map((r) => sig(r.changes)));
+    if (kind === 'backup' && current.length && !known.has(sig(current))) list.push({ name: 'Ungespeicherte Änderungen', createdAt: Date.now(), changes: current });
+    return list;
+  }
+
+  /** Erstellt die Datei im Hintergrund, sobald sich die Eingaben eine Weile nicht mehr ändern. */
+  prepareExport(kind: ExportKind) {
+    if (!this.info) return;
+    const changes = kind === 'scenario' ? this.changes() : [];
+    if (kind === 'scenario' && !changes.length) return;
+    const records = this.scenarioRecords(kind);
+    const key = JSON.stringify([changes, records.map((r) => [r.name, r.changes])]);
+    const slot = this.exports[kind];
+    if (key === slot.key) return;
+    slot.key = key;
+    slot.file = null;
+    slot.error = null;
+    window.clearTimeout(slot.timer);
+    slot.timer = window.setTimeout(async () => {
       try {
         const data = await this.vault.get('workbook.xlsx');
         if (!data) throw new Error('Keine gespeicherte Datei – bitte die Excel-Datei neu importieren.');
-        const results = await this.worker.call<{ sheet: string; address: string; value: StoredValue }[]>('formulaResults', { overrides: this.overrideList() });
-        if (key !== this.exportKey) return;
-        const bytes = await patchWorkbook(data, changes, results);
-        if (key !== this.exportKey) return;
+        const results = changes.length
+          ? await this.worker.call<{ sheet: string; address: string; value: StoredValue }[]>('formulaResults', { overrides: this.overrideList() })
+          : [];
+        if (key !== slot.key) return;
+        const bytes = await patchWorkbook(data, changes, results, [{ name: SCENARIO_SHEET, rows: scenarioRows(records) }]);
+        if (key !== slot.key) return;
         const meta = await this.vault.getJSON<{ fileName?: string }>('meta');
         const base = (meta?.fileName ?? 'Rentenplanung.xlsx').replace(/\.xlsx$/i, '').replace(/ - Szenario$/, '');
-        this.scenarioFile = new File([bytes as BlobPart], `${base} - Szenario.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        slot.file = new File([bytes as BlobPart], `${base}${kind === 'scenario' ? ' - Szenario' : ''}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       } catch (e) {
-        if (key === this.exportKey) this.scenarioFileError = message(e);
+        if (key === slot.key) slot.error = message(e);
       }
-      if (key === this.exportKey) this.emit();
+      if (key === slot.key) this.emit();
     }, 600);
+  }
+
+  /** Zeitpunkt der letzten Sicherung als Excel-Datei. */
+  backupAt: number | null = null;
+  async markBackedUp() {
+    this.backupAt = Date.now();
+    try { await this.vault.putJSON('backup', { at: this.backupAt }); } catch { /* gesperrt */ }
+    this.emit();
   }
 
   changes(): ScenarioChange[] {

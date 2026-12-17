@@ -9,32 +9,14 @@
 *.numbers
 *.ods
 *.json.private
-
-# Xcode / SwiftPM
-*.xcodeproj/
-*.xcworkspace/
-!Packages/**/*.xcworkspace/
-DerivedData/
-.build/
-.swiftpm/
-xcuserdata/
-*.xcuserstate
-build/
+# Ausnahme: erfundene Test-Arbeitsmappe
+!web/tests/fixtures/*.xlsx
 
 # macOS
 .DS_Store
-
-# Python (Tools/nachrechnung)
-__pycache__/
-*.pyc
-
-# Wird von XcodeGen erzeugt
-App/Info.plist
-
-# SwiftPM-Auflösung (wird lokal erzeugt)
-Packages/RetirementCore/Package.resolved
 
 # Web-App (PWA)
 web/node_modules/
 web/dist/
 .check.js
+.test.mjs

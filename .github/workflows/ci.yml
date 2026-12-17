@@ -1,38 +1,29 @@
 name: CI
 
+# Prüft die Web-App bei jedem Push: Typen, Tests (mit erfundener Arbeitsmappe), Bauen.
 on:
   push:
+    paths: ['web/**', '.github/workflows/ci.yml']
   pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  core-tests:
-    name: Rechenkern testen
-    runs-on: macos-15
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
     steps:
       - uses: actions/checkout@v4
-      - name: Skripte prüfen
-        run: for f in Tools/auto-deploy/*.sh; do bash -n "$f"; done
-      - name: Swift-Tests (nur synthetische Testdaten)
-        working-directory: Packages/RetirementCore
-        run: swift test
-
-  build-app:
-    name: iOS-App bauen
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - name: XcodeGen installieren
-        run: brew install xcodegen
-      - name: Xcode-Projekt erzeugen
-        run: xcodegen generate
-      - name: App für den Simulator bauen
-        run: |
-          xcodebuild build \
-            -project Rentenplanung.xcodeproj \
-            -scheme Rentenplanung \
-            -destination 'generic/platform=iOS Simulator' \
-            -quiet \
-            CODE_SIGNING_ALLOWED=NO
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Typen prüfen
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
+      - name: Bauen
+        run: npm run build

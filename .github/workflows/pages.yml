@@ -28,9 +28,9 @@ jobs:
       - name: Abhängigkeiten
         working-directory: web
         run: npm ci
-      - name: Typen prüfen
+      - name: Typen prüfen und testen
         working-directory: web
-        run: npm run typecheck
+        run: npm run typecheck && npm test
       - name: Bauen
         working-directory: web
         run: npm run build

@@ -9,7 +9,7 @@ import {
   chartCard, depotDeltaChartCard, fanChartCard, incomeGapChartCard, simpleBarChart, sparkline, withdrawalRateChartCard,
 } from './charts';
 import { Fmt, h, icon, parseGerman } from './dom';
-import { store } from './store';
+import { ExportKind, store } from './store';
 
 export interface Page { id: string; title: string; render: () => HTMLElement; large?: boolean; toolbar?: () => HTMLElement[] }
 export type Navigate = (page: Page) => void;
@@ -408,25 +408,34 @@ function centralRow(item: InputItem): HTMLElement {
   return wrap;
 }
 
-/** Szenario als Excel-Datei: die importierte Datei mit den geänderten Eingaben, Excel/Google rechnen beim Öffnen neu. */
-function scenarioExportSection(): HTMLElement {
-  store.prepareScenarioFile();
-  const file = store.scenarioFile;
+/** Knopf, der eine vorbereitete Excel-Datei teilt (Safari öffnet das Teilen-Menü nur direkt im Tipp). */
+function exportButton(kind: ExportKind, label: string): HTMLElement[] {
+  store.prepareExport(kind);
+  const { file, error } = store.exportFile(kind);
   const share = async () => {
     if (!file) return;
     if (navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: file.name }); } catch (e) { if (!(e instanceof DOMException && e.name === 'AbortError')) alert('Teilen nicht möglich.'); }
-      return;
+      try { await navigator.share({ files: [file], title: file.name }); }
+      catch (e) { if (!(e instanceof DOMException && e.name === 'AbortError')) alert('Teilen nicht möglich.'); return; }
+    } else {
+      const url = URL.createObjectURL(file);
+      const a = h('a', { href: url, download: file.name }) as HTMLAnchorElement;
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
     }
-    const url = URL.createObjectURL(file);
-    const a = h('a', { href: url, download: file.name }) as HTMLAnchorElement;
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    if (kind === 'backup') void store.markBackedUp();
   };
-  return section('Als Excel-Datei',
+  return [
     h('button', { class: 'row link', disabled: !file, onclick: () => { void share(); } }, icon('upload', 'icon accent'),
-      file ? ' Szenario als Excel-Datei sichern' : store.scenarioFileError ? ' Excel-Datei nicht möglich' : ' Excel-Datei wird vorbereitet …'),
-    store.scenarioFileError ? h('div', { class: 'row red small' }, store.scenarioFileError) : null,
+      file ? ` ${label}` : error ? ' Excel-Datei nicht möglich' : ' Excel-Datei wird vorbereitet …'),
+    error ? h('div', { class: 'row red small' }, error) : null,
+  ].filter((x): x is HTMLElement => !!x);
+}
+
+/** Szenario als Excel-Datei: die importierte Datei mit den geänderten Eingaben, Excel/Google rechnen beim Öffnen neu. */
+function scenarioExportSection(): HTMLElement {
+  return section('Als Excel-Datei',
+    ...exportButton('scenario', 'Szenario als Excel-Datei sichern'),
     h('div', { class: 'row caption' }, 'Deine importierte Datei mit diesen geänderten Eingaben. Formeln, Formate und alle Blätter bleiben erhalten; Excel und Google Tabellen rechnen beim Öffnen neu. Soll das Szenario deine neue Grundlage werden, ersetze damit die Datei in Google Drive.'));
 }
 
@@ -718,6 +727,10 @@ export const dataPage = (onImport: () => void, onDelete: () => void, securityInf
         h('button', { class: 'row link', onclick: onImport }, icon('upload', 'icon accent'), ' Neue Version importieren'),
         store.isLoading ? spinner(store.progress || 'Datei wird gelesen …') : null,
         store.errorMessage ? h('div', { class: 'row red small' }, store.errorMessage) : null) : null,
+      info ? section('Sicherung',
+        ...exportButton('backup', 'Als Excel-Datei sichern (mit Szenarien)'),
+        h('div', { class: 'row caption' }, `${store.backupAt ? `Zuletzt gesichert am ${Fmt.date(store.backupAt)}. ` : 'Noch nicht gesichert. '}Deine Datei mit den Werten aus Excel plus Blatt „App-Szenarien“ mit ${store.savedScenarios.length === 1 ? 'dem gespeicherten Szenario' : `den ${store.savedScenarios.length} gespeicherten Szenarien`}${store.hasChanges ? ' und deinen ungespeicherten Änderungen' : ''}. In Google Drive die alte Datei damit ersetzen; beim nächsten Import (auch auf dem anderen iPhone) kommen die Szenarien zurück.`),
+        store.importedScenarios ? h('div', { class: 'row caption green' }, `${store.importedScenarios === 1 ? '1 Szenario' : `${store.importedScenarios} Szenarien`} aus der Datei übernommen.`) : null) : null,
       info ? section(null,
         h('button', { class: 'nav-row', onclick: () => navigate(logPage()) }, h('span', { class: 'grow' }, `Updates-Log (${store.logEntries.length} Einträge)`), icon('back', 'icon chevron')),
         store.guide.length ? h('button', { class: 'nav-row', onclick: () => navigate(textPage('Anleitung', store.guide)) }, h('span', { class: 'grow' }, 'Anleitung'), icon('back', 'icon chevron')) : null,

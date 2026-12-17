@@ -3,19 +3,14 @@
 > Die **Gesundheits-App** (Impfungen, Blutwerte, Vorsorge) liegt im eigenen Repository
 > [Gesundheit](https://github.com/markweiffenbach/Gesundheit).
 
-Es gibt zwei Varianten mit denselben Funktionen und demselben Rechenkern-Verhalten:
-
-* **Web-App (PWA, empfohlen)** im Ordner `web/`: läuft in Safari bzw. als App auf dem Home-Bildschirm, offline, ohne
-  Ablaufdatum und ohne Developer-Account. Siehe [Web-App](#web-app-pwa).
-* **Native iOS-App** (SwiftUI): muss mit kostenloser Apple-ID alle 7 Tage neu aufgespielt werden.
-
-Native iPhone-App (SwiftUI), die eure Excel-Rentenplanung als Datengrundlage nutzt und daraus
-Dashboards, Simulationen und Analysen macht. Die App ist komplett **offline**: Die Excel-Datei wird
-auf dem iPhone importiert und verlässt das Gerät nie.
+Web-App (PWA) im Ordner `web/`, die eure Excel-Rentenplanung als Datengrundlage nutzt und daraus Dashboards,
+Simulationen und Analysen macht. Sie läuft in Safari bzw. als App auf dem Home-Bildschirm, komplett **offline**,
+ohne Ablaufdatum und ohne Developer-Account: Die Excel-Datei wird auf dem iPhone importiert und verlässt das Gerät nie.
 
 > **Wichtig:** Dieses Repository enthält **keine** persönlichen Daten: keine Beträge, keine Namen,
-> keine Vertragsnummern. Die Testdaten sind frei erfunden. `.gitignore` blockiert Excel-/CSV-Dateien.
-> Für GitHub Pages (Web-App) muss das Repository öffentlich sein (oder GitHub Pro) – das ist unbedenklich,
+> keine Vertragsnummern. Die Testdaten sind frei erfunden. `.gitignore` blockiert Excel-/CSV-Dateien
+> (Ausnahme: die erfundene Test-Arbeitsmappe in `web/tests/fixtures/`).
+> Für GitHub Pages muss das Repository öffentlich sein (oder GitHub Pro) – das ist unbedenklich,
 > weil hier nur Programmcode liegt.
 
 ## Funktionen
@@ -38,7 +33,7 @@ Diagramm im Vollbild (auch quer). Hast du Eingaben geändert, zeigen die Diagram
 ### Wie die App rechnet
 
 Die App enthält **keinen nachgebauten Rechenweg** mehr. Sie liest beim Import **alle Formeln** der
-Datei und rechnet sie selbst aus – mit einem eigenen Formel-Rechenkern (`Packages/RetirementCore`), der
+Datei und rechnet sie selbst aus – mit einem eigenen Formel-Rechenkern (`web/src/core`), der
 die in der Datei verwendeten Funktionen beherrscht (z. B. `WENN`, `LET`, `SUMMENPRODUKT`, `MINWENNS`,
 `INDEX`/`VERGLEICH`, `QUANTIL`, `TEXT`, Matrixformeln). Unter „Eingaben“ ersetzt die App einzelne
 Eingabezellen und rechnet alles Abhängige neu – genau wie Google Sheets, wenn man dort einen Wert ändert.
@@ -51,118 +46,18 @@ Sheets gespeichert hat (Reiter *Daten → „App rechnet genau wie die Datei“*
 stimmen alle rund 122.000 Formelzellen überein. Nutzt eine künftige Version eine Funktion, die die App
 noch nicht kennt, zeigt dieser Abgleich genau an, welche Zellen betroffen sind.
 
-Für Entwickler: `swift run -c release RetirementCheck <datei.xlsx> --details` macht denselben Abgleich
-lokal am Mac (die Ausgabe bleibt auf dem Rechner).
-
-## Datenschutz & Sicherheit
-
-* **Kein Server, keine Cloud, kein Tracking.** Die App enthält keinerlei Netzwerk-Code.
-* **Verschlüsselt auf dem Gerät:** Gespeichert wird mit `NSFileProtectionComplete`. Ist das iPhone
-  gesperrt, kann niemand die Daten lesen, auch kein anderer Prozess.
-* **Kein Backup:** Der Datenordner ist vom iCloud-/Computer-Backup ausgeschlossen. Nach einem
-  Gerätewechsel einfach neu importieren.
-* **App-Sperre:** Bei jedem Öffnen ist Face ID, Touch ID oder der Gerätecode nötig. Beim Wechsel in
-  den Hintergrund sperrt die App sofort, und im App-Umschalter erscheint ein Sichtschutz.
-* **Kein Zugriff für Fremde:** Die App verteilt ihr selbst (siehe unten), sie steht nicht im
-  öffentlichen App Store. Und selbst wer die App hätte, sieht ohne eure Excel-Datei nichts.
-
-## Einrichtung (einmalig, am Mac)
-
-Voraussetzungen: Mac mit **Xcode 16** oder neuer, Apple-ID.
-
-```bash
-brew install xcodegen          # einmalig
-git clone https://github.com/markweiffenbach/RetirementApp.git
-cd RetirementApp
-xcodegen                       # erzeugt Rentenplanung.xcodeproj
-open Rentenplanung.xcodeproj
-```
-
-In Xcode:
-
-1. Target **Rentenplanung** → *Signing & Capabilities* → **Team** wählen.
-2. **Bundle Identifier** auf etwas Eigenes ändern, z. B. `de.<nachname>.rentenplanung`. Am besten auch
-   in `project.yml` eintragen, damit es beim nächsten `xcodegen` erhalten bleibt.
-
-## Auf eure beiden iPhones bringen
-
-**Variante A – TestFlight (empfohlen, hält 90 Tage pro Build, Updates per Klick)**
-
-1. Apple Developer Program (99 €/Jahr) für eine Apple-ID abschließen.
-2. In App Store Connect eine neue App mit dem Bundle Identifier anlegen.
-3. In Xcode: *Product → Archive → Distribute App → TestFlight & App Store*.
-4. In App Store Connect unter **TestFlight → Interne Tester** beide Apple-IDs hinzufügen.
-   Für interne Tester gibt es **keine App-Review** und **keinen öffentlichen Link**: Nur eingeladene
-   Personen können installieren.
-5. Auf beiden iPhones die App **TestFlight** installieren und die Einladung annehmen.
-
-**Variante B – direkt per Kabel (kostenlos)**
-
-iPhone per USB anschließen, in Xcode als Ziel wählen und auf ▶ drücken (am iPhone einmalig
-*Einstellungen → Datenschutz & Sicherheit → Entwicklermodus* aktivieren). Mit einer kostenlosen
-Apple-ID läuft die Installation nach **7 Tagen** ab und muss dann neu aufgespielt werden. Mit
-Developer-Account hält sie ein Jahr.
-
-### Automatisch jede Woche erneuern (kostenlose Apple-ID)
-
-Mit kostenloser Apple-ID läuft die Installation nach 7 Tagen ab. Das Skript in `Tools/auto-deploy/`
-erneuert sie automatisch: Stündlich prüft der Mac (solange er an ist und du angemeldet bist), ob ein
-gekoppeltes iPhone seit mindestens 6 Tagen nicht erneuert wurde und im selben WLAN erreichbar ist.
-Dann baut er die App mit einem frischen 7-Tage-Profil und installiert sie neu. Die Daten in der App
-bleiben erhalten. Nach jeder Erneuerung erscheint eine Mitteilung.
-
-Einmalig einrichten (vorher in Xcode das Team gesetzt und jedes iPhone einmal per Kabel verbunden haben):
-
-```bash
-cd ~/RetirementApp
-Tools/auto-deploy/install-auto-deploy.sh
-```
-
-- Sofort testen: `Tools/auto-deploy/rente-deploy.sh --force`
-- Protokoll: `~/Library/Logs/RenteAutoDeploy.log`
-- Wieder entfernen: `Tools/auto-deploy/uninstall-auto-deploy.sh`
-- Ein Gerät ausschließen: seinen Namen (wie im Protokoll) als eigene Zeile in
-  `~/Library/Application Support/RenteAutoDeploy/ignore-devices.txt` eintragen
-
-**Xcode geschlossen lassen.** Solange Xcode läuft, hält es eine Entwicklerverbindung zu den iPhones
-offen. Das iPhone zeigt dann „… beobachtet und steuert iPhone“, und Banking-Apps verweigern den Start.
-Die Automatik braucht Xcode nicht geöffnet. Auf dem iPhone **nicht** „Sitzung stoppen“ tippen: Das
-entkoppelt den Mac, und das iPhone muss danach erst wieder per Kabel verbunden werden.
-
-Beim ersten automatischen Lauf fragt macOS eventuell, ob `codesign` auf den Schlüsselbund zugreifen
-darf – dort **„Immer erlauben“** wählen. Ist ein iPhone gesperrt, schlägt die Installation fehl; das
-Skript versucht es dann eine Stunde später erneut.
+Für Entwickler: `cd web && npm run check -- <datei.xlsx> --details` macht denselben Abgleich lokal
+(die Ausgabe bleibt auf dem Rechner).
 
 ## Excel-Datei aufs iPhone bringen
 
-1. Die Datei liegt bereits in deinem Google Drive (`Rentenplanung.xlsx`). Damit dein Partner bzw. deine Partnerin sie
-   ebenfalls importieren kann, gib sie in Google Drive **nur für ihn** frei (nicht „Jeder mit dem Link“).
-2. In der App **„Excel-Datei auswählen“** tippen → *Durchsuchen* → **Drive** (bzw. iCloud Drive).
+1. Die Datei liegt in deinem Google Drive (`Rentenplanung.xlsx`). Damit dein Partner bzw. deine Partnerin sie
+   ebenfalls importieren kann, gib sie in Google Drive **nur für ihn bzw. sie** frei (nicht „Jeder mit dem Link“).
+2. In der App **„Excel-Datei auswählen“** tippen → *Durchsuchen* → **Drive**.
    Falls Drive dort fehlt: in der Dateien-App unter *… → Bearbeiten* aktivieren.
-3. Nach Änderungen in Excel die Datei speichern und in der App unter **Daten → Neue Version
-   importieren** erneut laden.
+3. Nach Änderungen in Excel die Datei speichern und in der App unter **Daten → Neue Version importieren** erneut laden.
 
-**Direkt aus Google Sheets:** In der Google-Sheets-App die Tabelle öffnen → **⋮ → Teilen und
-exportieren → Kopie senden → Microsoft Excel (.xlsx)** → im Teilen-Menü **Rente** wählen. Die App
-importiert die Datei nach dem Entsperren und löscht die temporäre Kopie wieder.
-
-Jedes iPhone hat seine eigene, lokal verschlüsselte Kopie. Es gibt keine Synchronisation über
-fremde Server.
-
-## Projektstruktur
-
-```
-App/                         SwiftUI-App (Views, App-Sperre, verschlüsselte Ablage)
-Packages/RetirementCore/     Rechenkern + Excel-Leser (Swift Package, plattformunabhängig getestet)
-  Sources/.../XLSX/          Minimaler .xlsx-Leser (ZIP + XML, rein lokal)
-  Sources/.../Model/         Import: benannte Zellen, Eingaben, Updates-Log
-  Sources/.../Engine/        Simulation, Steuer, RetirementFinder, Stresstest, Monte Carlo
-  Tests/                     Unit-Tests mit erfundenen Daten
-project.yml                  XcodeGen-Projektbeschreibung
-.github/workflows/ci.yml     Automatischer Build + Tests (ohne echte Daten)
-```
-
-Tests lokal ausführen: `cd Packages/RetirementCore && swift test`
+Jedes iPhone hat seine eigene, lokal verschlüsselte Kopie. Es gibt keine Synchronisation über fremde Server.
 
 ## Erwartete Struktur der Excel-Datei
 
@@ -179,8 +74,8 @@ Benannte Bereiche wie `WorkStopYear`, `ZielJahr`, `EndYear` und `RealReturn` nut
 
 ## Web-App (PWA)
 
-Die Web-App (`web/`) ist ein Nachbau der iOS-App in TypeScript: gleicher Formel-Rechenkern (liest alle Formeln der
-.xlsx und rechnet sie selbst), gleiche Reiter (Übersicht, Eingaben, Analysen, Jahre, Daten), gleiche Analysen.
+Die App liegt in `web/` (TypeScript, ohne Server): Formel-Rechenkern, der alle Formeln der .xlsx liest und selbst
+rechnet, Reiter Übersicht, Eingaben, Analysen, Jahre, Daten.
 Mit der aktuellen Datei stimmen alle rund 122.000 Formelzellen mit Google Sheets überein (Reiter *Daten*).
 
 **Datenschutz**
@@ -221,3 +116,18 @@ npm run check -- datei.xlsx --details   # Abgleich aller Formeln, Ausgabe bleibt
 
 **Veröffentlichen:** Der Workflow `.github/workflows/pages.yml` baut bei jedem Push und veröffentlicht über GitHub Pages
 (Einstellungen → Pages → Source: *GitHub Actions*). GitHub Pages braucht ein öffentliches Repository oder GitHub Pro.
+
+## Native iPhone-App (stillgelegt)
+
+Bis Dezember 2026 gab es zusätzlich eine native SwiftUI-App mit eigenem Rechenkern in Swift. Sie ist stillgelegt,
+weil die Web-App dieselben Funktionen hat und ohne 7-Tage-Neuinstallation auskommt. Der letzte Stand liegt in der
+Git-Historie (Commit `8098f83`: Ordner `App/`, `Packages/`, `project.yml`, `Tools/auto-deploy/`).
+
+Zum Aufräumen:
+
+1. **Am Mac**, falls die automatische Neuinstallation eingerichtet war: `Tools/auto-deploy/uninstall-auto-deploy.sh`
+   ausführen. Danach kann der Ordner `RetirementApp` auf dem Mac gelöscht werden (auch `Rentenplanung.xcodeproj`).
+2. **Auf beiden iPhones** zuerst prüfen, dass die Web-App eure aktuelle Datei hat (Reiter *Daten*), dann die
+   native App „Rentenplanung“ löschen. Ihre Daten lagen nur in ihr selbst und werden mitgelöscht.
+3. Optional in Xcode bzw. unter *Einstellungen → Allgemein → VPN und Geräteverwaltung* das Entwicklerprofil entfernen.
+

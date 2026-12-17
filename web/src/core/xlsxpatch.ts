@@ -110,7 +110,49 @@ export function patchSheet(xml: string, inputs: Map<string, StoredValue>, cached
  * Original-Datei + Änderungen → neue .xlsx (als Bytes). `results` sind die Ergebnisse der Formelzellen, wie die App sie
  * mit den Änderungen berechnet hat – so zeigen auch Vorschauen ohne eigene Neuberechnung (z. B. auf dem iPhone) die neuen Zahlen.
  */
-export async function patchWorkbook(bytes: Uint8Array, changes: CellChange[], results: CellChange[] = []): Promise<Uint8Array> {
+/** Zusätzliches Blatt (z. B. „App-Szenarien“): Zeilen mit Werten; ein vorhandenes Blatt gleichen Namens wird ersetzt. */
+export interface ExtraSheet { name: string; rows: StoredValue[][] }
+
+function columnName(i: number): string {
+  let s = '';
+  for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
+}
+
+export function sheetXml(rows: StoredValue[][]): string {
+  const body = rows.map((row, r) => `<row r="${r + 1}">${row.map((v, c) => (v === null || v === '' ? '' : cellXml(columnName(c) + (r + 1), '', v))).join('')}</row>`).join('');
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    + `<sheetData>${body}</sheetData></worksheet>`;
+}
+
+/** Neues Blatt in workbook.xml, den Beziehungen und den Inhaltstypen eintragen. */
+function addSheet(files: Map<string, Uint8Array>, name: string, xml: string) {
+  const dec = new TextDecoder('utf-8'), enc = new TextEncoder();
+  let n = 1;
+  while (files.has(`xl/worksheets/sheet${n}.xml`)) n++;
+  const path = `xl/worksheets/sheet${n}.xml`;
+  files.set(path, enc.encode(xml));
+  let rels = dec.decode(files.get('xl/_rels/workbook.xml.rels')!);
+  let rid = 1;
+  while (new RegExp(`Id="rId${rid}"`).test(rels)) rid++;
+  rels = rels.replace(/<\/Relationships>\s*$/, `<Relationship Id="rId${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${n}.xml"/></Relationships>`);
+  files.set('xl/_rels/workbook.xml.rels', enc.encode(rels));
+  let wb = dec.decode(files.get('xl/workbook.xml')!);
+  const ids = [...wb.matchAll(/<(?:\w+:)?sheet\b[^>]*\bsheetId="(\d+)"/g)].map((m) => Number(m[1]));
+  const relPrefix = /xmlns:(\w+)="http:\/\/schemas\.openxmlformats\.org\/officeDocument\/2006\/relationships"/.exec(wb)?.[1] ?? 'r';
+  const closing = /<\/((?:\w+:)?)sheets>/.exec(wb);
+  if (!closing) throw new XLSXError('Arbeitsmappe ohne Tabellenblätter.');
+  wb = wb.slice(0, closing.index) + `<${closing[1]}sheet name="${esc(name)}" sheetId="${Math.max(0, ...ids) + 1}" ${relPrefix}:id="rId${rid}"/>` + wb.slice(closing.index);
+  files.set('xl/workbook.xml', enc.encode(wb));
+  const ctName = [...files.keys()].find((k) => k.toLowerCase() === '[content_types].xml');
+  if (ctName) {
+    let ct = dec.decode(files.get(ctName)!);
+    ct = ct.replace(/<\/Types>\s*$/, `<Override PartName="/${path}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`);
+    files.set(ctName, enc.encode(ct));
+  }
+}
+
+export async function patchWorkbook(bytes: Uint8Array, changes: CellChange[], results: CellChange[] = [], extra: ExtraSheet[] = []): Promise<Uint8Array> {
   const pkg = await XLSXPackage.open(bytes);
   const dec = new TextDecoder('utf-8'), enc = new TextEncoder();
   const bySheet = new Map<string, { inputs: Map<string, StoredValue>; cached: Map<string, StoredValue> }>();
@@ -122,7 +164,7 @@ export async function patchWorkbook(bytes: Uint8Array, changes: CellChange[], re
   };
   for (const c of changes) slot(c.sheet).inputs.set(c.address.toUpperCase().replace(/\$/g, ''), c.value);
   for (const c of results) if (pkg.sheetPath(c.sheet)) slot(c.sheet).cached.set(c.address.toUpperCase().replace(/\$/g, ''), c.value);
-  const files: { name: string; data: Uint8Array }[] = [];
+  const files = new Map<string, Uint8Array>();
   for (const name of pkg.archive.names()) {
     if (name.endsWith('/')) continue;
     let data = await pkg.archive.read(name);
@@ -130,9 +172,14 @@ export async function patchWorkbook(bytes: Uint8Array, changes: CellChange[], re
     const edits = bySheet.get(name);
     if (edits) data = enc.encode(patchSheet(dec.decode(data), edits.inputs, edits.cached));
     else if (name === 'xl/workbook.xml') data = enc.encode(forceRecalc(dec.decode(data)));
-    files.push({ name, data });
+    files.set(name, data);
   }
-  return zip(files);
+  for (const sheet of extra) {
+    const existing = pkg.sheetPath(sheet.name);
+    if (existing && files.has(existing)) files.set(existing, enc.encode(sheetXml(sheet.rows)));
+    else addSheet(files, sheet.name, sheetXml(sheet.rows));
+  }
+  return zip([...files].map(([name, data]) => ({ name, data })));
 }
 
 // ---------- ZIP schreiben (komprimiert, wenn der Browser es kann) ----------

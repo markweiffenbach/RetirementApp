@@ -9,6 +9,7 @@ import {
   pensionCombinations, snapshot, stressTest, updatesLog, workStopCandidate, workStopYears,
 } from './core/plan';
 import { StoredValue, Value, loadValue, storeValue } from './core/values';
+import { readScenarios } from './core/scenariosheet';
 import { a1 } from './core/xlsx';
 
 let workbook: Workbook | null = null;
@@ -43,6 +44,7 @@ const handlers: Record<string, (p: any) => unknown | Promise<unknown>> = {
         missingNames: missingNames(wb),
       },
       inputs,
+      scenarios: readScenarios(wb),
     };
   },
   snapshot(p: { overrides: Overrides }) {

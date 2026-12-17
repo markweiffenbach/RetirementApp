@@ -5,7 +5,8 @@
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc -p .",
-    "check": "esbuild tools/check.ts --bundle --platform=node --outfile=.check.js --log-level=warning && node .check.js"
+    "check": "esbuild tools/check.ts --bundle --platform=node --outfile=.check.js --log-level=warning && node .check.js",
+    "test": "esbuild tests/core.test.ts --bundle --platform=node --format=esm --outfile=.test.mjs --log-level=warning && node .test.mjs"
   },
   "license": "UNLICENSED",
   "devDependencies": {
