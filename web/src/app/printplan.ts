@@ -1,6 +1,6 @@
 // Plan-Übersicht zum Ausdrucken oder als PDF – höchstens zwei DIN-A4-Seiten (src/shared/print.ts).
 import { compare, defaultColumn, planColumns } from '../core/actuals';
-import type { InputItem, PlanSnapshot, YearTable } from '../core/plan';
+import type { InputItem, PlanChartData, PlanSnapshot, YearTable } from '../core/plan';
 import { block, columns, el, facts, note, pairs, sheet, table } from '../shared/print';
 import { Fmt } from './dom';
 import { store } from './store';
@@ -10,10 +10,81 @@ const isEditable = (i: InputItem) => i.control.type !== 'computed' && i.control.
 const ok = (s: PlanSnapshot) => (s.metrics.minimumAfterWorkStop ?? 0) > 0;
 const euro = (v: number | null | undefined) => (v === null || v === undefined ? '–' : Fmt.compact(v));
 
+/** Achsenschritt mit 3 bis 5 Linien (1, 2, 2,5 oder 5 × Zehnerpotenz). */
+function niceTick(range: number): number {
+  const step = Math.pow(10, Math.floor(Math.log10(range || 1)) - 1);
+  return [1, 2, 2.5, 5, 10, 20, 25, 50].map((m) => m * step).find((t) => range / t <= 5) ?? step * 100;
+}
+
+const PALETTE = ['#257DE0', '#F47230', '#00B894', '#F2A600', '#EE7FAC', '#008A17', '#6A4CE2'];
+
+/** „Woher kommt das Geld im Monat?“ wie in der App: gestapelte Säulen je Jahr (Gehalt, Renten, Einmalzahlungen,
+ *  aus dem Depot, nicht gedeckt) und der Bedarf als Stufenlinie – heutige €, je Monat. */
+function incomeChart(data: PlanChartData): HTMLElement | null {
+  const pts = data.income;
+  if (pts.length < 2) return null;
+  const NS = 'http://www.w3.org/2000/svg';
+  const names = [...data.incomeSources, 'Einmalzahlungen', 'aus dem Depot', 'nicht gedeckt'];
+  const colors: Record<string, string> = {};
+  data.incomeSources.forEach((n, i) => { colors[n] = PALETTE[i % 5]; });
+  colors['Einmalzahlungen'] = PALETTE[4]; colors['aus dem Depot'] = PALETTE[6]; colors['nicht gedeckt'] = '#DC3C3D';
+  const values = (p: (typeof pts)[number]) => [...p.incomes, p.fromLumpSums, p.fromDepot, p.uncovered];
+  const used = names.filter((_, i) => pts.some((p) => values(p)[i] > 0.5));
+  const top = Math.max(1, ...pts.map((p) => p.need)) * 1.6;
+  const W = 680, H = 140, L = 52, R = 14, T = 8, B = 20;
+  const n = pts.length, slot = (W - L - R) / n, bw = Math.max(1, slot * 0.8);
+  const x = (i: number) => L + i * slot;
+  const y = (v: number) => T + (1 - Math.min(v, top) / top) * (H - T - B);
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('style', 'width:100%;height:auto;display:block');
+  const add = (tag: string, a: Record<string, string | number>, text?: string) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(a)) e.setAttribute(k, String(v));
+    if (text) e.textContent = text;
+    svg.append(e);
+  };
+  const tick = niceTick(top);
+  for (let v = 0; v <= top; v += tick) {
+    add('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: '#ddd', 'stroke-width': 0.6 });
+    add('text', { x: L - 4, y: y(v) + 3, 'font-size': 9, 'text-anchor': 'end', fill: '#555' }, Fmt.axis(v));
+  }
+  const every = n > 30 ? 10 : 5;
+  pts.forEach((p, i) => { if (p.year % every === 0) add('text', { x: x(i) + slot / 2, y: H - 6, 'font-size': 9, 'text-anchor': 'middle', fill: '#555' }, String(p.year)); });
+  let clipped = false;
+  pts.forEach((p, i) => {
+    let acc = 0;
+    values(p).forEach((v, k) => {
+      if (v <= 0.5) return;
+      const y0 = y(acc), y1 = y(acc + v);
+      if (acc + v > top) clipped = true;
+      if (y0 - y1 > 0.1) add('rect', { x: x(i) + (slot - bw) / 2, y: y1, width: bw, height: y0 - y1, fill: colors[names[k]] });
+      acc += v;
+    });
+  });
+  const marks = [[data.workStopYear, 'Arbeitsende'], [data.pensionStartYear, 'Rente']] as [number | null, string][];
+  for (const [yr, label] of marks) {
+    const i = pts.findIndex((p) => p.year === yr);
+    if (yr === null || i < 0) continue;
+    const xm = x(i) + slot / 2;
+    add('line', { x1: xm, x2: xm, y1: T, y2: H - B, stroke: '#999', 'stroke-dasharray': '3 3', 'stroke-width': 0.8 });
+    const right = xm > W - R - 60;
+    add('text', { x: xm + (right ? -3 : 3), y: T + 9, 'font-size': 9, fill: '#333', 'text-anchor': right ? 'end' : 'start' }, label);
+  }
+  // Bedarf als Stufenlinie
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.need).toFixed(1)} L${(x(i) + slot).toFixed(1)},${y(p.need).toFixed(1)}`).join(' ');
+  add('path', { d, fill: 'none', stroke: '#1c1c1e', 'stroke-width': 1.6 });
+  const legend = el('div', { class: 'ps-legend' },
+    el('span', null, el('i', { style: 'background:#1c1c1e;height:2px;vertical-align:middle' }), 'Bedarf'),
+    ...used.map((nm) => el('span', null, el('i', { style: `background:${colors[nm]}` }), nm)));
+  return el('div', null, svg as unknown as HTMLElement, legend,
+    clipped ? note('Einzelne Jahre mit hohen Auszahlungen sind oben abgeschnitten.') : null);
+}
+
 /** Depotverlauf als einfache Linie (SVG, druckt scharf). `base` gestrichelt: Plan laut Datei, wenn Eingaben geändert sind. */
 function depotChart(series: [number, number][], base: [number, number][] | null, marks: { year: number; label: string }[]): SVGElement {
   const NS = 'http://www.w3.org/2000/svg';
-  const W = 680, H = 170, L = 52, R = 8, T = 8, B = 20;
+  const W = 680, H = 140, L = 52, R = 14, T = 8, B = 20;
   const all = [...series, ...(base ?? [])];
   const x0 = Math.min(...all.map(([y]) => y)), x1 = Math.max(...all.map(([y]) => y));
   const yMax = Math.max(1, ...all.map(([, v]) => v)), yMin = Math.min(0, ...all.map(([, v]) => v));
@@ -28,14 +99,13 @@ function depotChart(series: [number, number][], base: [number, number][] | null,
     if (text) e.textContent = text;
     svg.append(e);
   };
-  const step = Math.pow(10, Math.floor(Math.log10(yMax - yMin || 1)));
-  const tick = [1, 2, 5].map((m) => m * step).find((s) => (yMax - yMin) / s <= 5) ?? step * 10;
+  const tick = niceTick(yMax - yMin);
   for (let v = Math.ceil(yMin / tick) * tick; v <= yMax; v += tick) {
     add('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: '#ddd', 'stroke-width': 0.6 });
     add('text', { x: L - 4, y: y(v) + 3, 'font-size': 9, 'text-anchor': 'end', fill: '#555' }, Fmt.axis(v));
   }
   const every = x1 - x0 > 30 ? 10 : 5;
-  for (let yr = Math.ceil(x0 / every) * every; yr <= x1; yr += every) add('text', { x: x(yr), y: H - 6, 'font-size': 9, 'text-anchor': 'middle', fill: '#555' }, String(yr));
+  for (let yr = Math.ceil(x0 / every) * every; yr <= x1; yr += every) add('text', { x: x(yr), y: H - 6, 'font-size': 9, 'text-anchor': x(yr) > W - R - 12 ? 'end' : 'middle', fill: '#555' }, String(yr));
   for (const m of marks) {
     if (m.year < x0 || m.year > x1) continue;
     add('line', { x1: x(m.year), x2: x(m.year), y1: T, y2: H - B, stroke: '#999', 'stroke-dasharray': '3 3', 'stroke-width': 0.8 });
@@ -83,6 +153,7 @@ export function planSheet(): HTMLElement {
   const col = cols.find((c) => c.header === store.actualColumn) ?? defaultColumn(cols);
   const ist = base.years && col && store.actuals.length ? compare(base.years, col.index, store.actuals).slice(-6) : [];
   const half = Math.ceil(shown.length / 2);
+  const income = incomeChart(cur.charts);
   const inputPairs = (list: InputItem[]) => pairs(list.map((i) => [i.label + (store.isChanged(i) ? ' *' : ''), inputText(store.valueOf(i), i)]));
 
   return sheet({ app: 'Rentenplanung', title: 'Unser Plan auf einen Blick',
@@ -98,6 +169,8 @@ export function planSheet(): HTMLElement {
     depotChart(m.depotByYear, changed.length ? base.metrics.depotByYear : null,
       [...(m.workStopYear ? [{ year: m.workStopYear, label: 'Arbeitsende' }] : []), ...(m.targetYear ? [{ year: m.targetYear, label: 'Ziel' }] : [])]),
     changed.length ? note('Blau: mit den geänderten Eingaben · grau gestrichelt: laut Datei.') : null) : null,
+  income ? block('Woher kommt das Geld im Monat? (heutige €)', income,
+    note('Bedarf inkl. Krankenversicherung je Monat (Linie) und womit er bezahlt wird. Einnahmen über dem Bedarf fließen ins Depot.')) : null,
   columns(
     tiles.length ? block('Kennzahlen aus der Datei', pairs(tiles.map((t) => [t.label, t.value.text]))) : null,
     cur.timeline.length ? block('Zeitstrahl', table(['Jahr', 'Ereignis'], cur.timeline.slice(0, 12).map((e) => [String(e.year), e.title]))) : null),
