@@ -5,6 +5,7 @@ import { StoredValue, Value, loadValue, storeValue, valuesEqual } from '../core/
 import { a1 } from '../core/xlsx';
 import { patchWorkbook } from '../core/xlsxpatch';
 import { SCENARIO_SHEET, ScenarioRecord, mergeScenarios, scenarioRows } from '../core/scenariosheet';
+import { ACTUALS_SHEET, Actual, actualRows, mergeActuals, putActual } from '../core/actuals';
 import { Vault } from '../shared/vault';
 
 export interface WorkbookInfo {
@@ -110,6 +111,7 @@ export class PlanStore {
       if (!data) return;
       this.importedAt = (await this.vault.getJSON<{ importedAt: number }>('meta'))?.importedAt ?? null;
       this.savedScenarios = (await this.vault.getJSON<SavedScenario[]>('scenarios')) ?? [];
+      await this.loadActuals();
       this.backupAt = (await this.vault.getJSON<{ at: number }>('backup'))?.at ?? null;
       const changes = (await this.vault.getJSON<ScenarioChange[]>('changes')) ?? [];
       await this.apply(data, changes);
@@ -129,6 +131,11 @@ export class PlanStore {
       const merged = mergeScenarios(this.savedScenarios, this.fileScenarios, (x) => ({ ...x, id: crypto.randomUUID() }));
       if (merged.added) { this.savedScenarios = merged.list; await this.vault.putJSON('scenarios', this.savedScenarios); }
       this.importedScenarios = merged.added;
+      // Ist-Werte aus dem Blatt „App-Ist-Werte“: fehlende Jahre ergänzen
+      await this.loadActuals();
+      const ist = mergeActuals(this.actuals, this.fileActuals);
+      if (ist.added) { this.actuals = ist.list; await this.vault.putJSON('actuals', { list: this.actuals, column: this.actualColumn }); }
+      this.importedActuals = ist.added;
       this.importedAt = Date.now();
       await this.vault.putJSON('meta', { importedAt: this.importedAt, fileName: file.name });
       this.errorMessage = null;
@@ -144,8 +151,9 @@ export class PlanStore {
     this.emit();
     try {
       const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
-      const loaded = await this.worker.call<{ info: WorkbookInfo; inputs: InputItem[]; scenarios: ScenarioRecord[] }>('load', { bytes: buffer }, [buffer]);
+      const loaded = await this.worker.call<{ info: WorkbookInfo; inputs: InputItem[]; scenarios: ScenarioRecord[]; actuals: Actual[] }>('load', { bytes: buffer }, [buffer]);
       this.fileScenarios = loaded.scenarios;
+      this.fileActuals = loaded.actuals;
       this.info = loaded.info;
       this.inputs = loaded.inputs;
       this.progress = 'Rechne …';
@@ -192,6 +200,9 @@ export class PlanStore {
     this.changeLog = [];
     this.overrides = new Map();
     this.savedScenarios = [];
+    this.actuals = [];
+    this.actualColumn = null;
+    this.fileActuals = [];
     this.isLoading = false;
     this.isCalculating = false;
     clearTimeout(this.recalcTimer);
@@ -267,6 +278,28 @@ export class PlanStore {
   private fileScenarios: ScenarioRecord[] = [];
   importedScenarios = 0;
 
+  // ---------- Soll-Ist-Vergleich ----------
+
+  /** Tatsächliche Depotstände zum Jahresende. */
+  actuals: Actual[] = [];
+  /** Gewählte Soll-Spalte der Jahrestabelle (Überschrift); null = Vorschlag der App. */
+  actualColumn: string | null = null;
+  private fileActuals: Actual[] = [];
+  importedActuals = 0;
+
+  private async loadActuals() {
+    const saved = await this.vault.getJSON<{ list: Actual[]; column: string | null }>('actuals');
+    this.actuals = saved?.list ?? [];
+    this.actualColumn = saved?.column ?? null;
+  }
+  private async saveActuals() {
+    await this.vault.putJSON('actuals', { list: this.actuals, column: this.actualColumn });
+    this.emit();
+  }
+  async setActual(a: Actual) { this.actuals = putActual(this.actuals, a); await this.saveActuals(); }
+  async deleteActual(year: number) { this.actuals = this.actuals.filter((a) => a.year !== year); await this.saveActuals(); }
+  async setActualColumn(header: string | null) { this.actualColumn = header; await this.saveActuals(); }
+
   /**
    * Vorbereitete Dateien (Safari öffnet das Teilen-Menü nur direkt im Tipp, daher vorab im Hintergrund):
    * „scenario“ = Datei mit den geänderten Eingaben, „backup“ = unveränderte Datei; beide mit dem Blatt „App-Szenarien“.
@@ -297,7 +330,8 @@ export class PlanStore {
     const changes = kind === 'scenario' ? this.changes() : [];
     if (kind === 'scenario' && !changes.length) return;
     const records = this.scenarioRecords(kind);
-    const key = JSON.stringify([changes, records.map((r) => [r.name, r.changes])]);
+    const ist = kind === 'backup' && (this.actuals.length || this.fileActuals.length) ? this.actuals : null;
+    const key = JSON.stringify([changes, records.map((r) => [r.name, r.changes]), ist]);
     const slot = this.exports[kind];
     if (key === slot.key) return;
     slot.key = key;
@@ -312,7 +346,9 @@ export class PlanStore {
           ? await this.worker.call<{ sheet: string; address: string; value: StoredValue }[]>('formulaResults', { overrides: this.overrideList() })
           : [];
         if (key !== slot.key) return;
-        const bytes = await patchWorkbook(data, changes, results, [{ name: SCENARIO_SHEET, rows: scenarioRows(records) }]);
+        const extra = [{ name: SCENARIO_SHEET, rows: scenarioRows(records) }];
+        if (ist) extra.push({ name: ACTUALS_SHEET, rows: actualRows(ist) });
+        const bytes = await patchWorkbook(data, changes, results, extra);
         if (key !== slot.key) return;
         const meta = await this.vault.getJSON<{ fileName?: string }>('meta');
         const base = (meta?.fileName ?? 'Rentenplanung.xlsx').replace(/\.xlsx$/i, '').replace(/ - Szenario$/, '');

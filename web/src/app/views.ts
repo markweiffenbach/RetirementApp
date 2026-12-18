@@ -10,6 +10,7 @@ import {
 } from './charts';
 import { Fmt, h, icon, parseGerman } from './dom';
 import { ExportKind, store } from './store';
+import { compare, defaultColumn, depotInput, planColumns, planPath } from '../core/actuals';
 
 export interface Page { id: string; title: string; render: () => HTMLElement; large?: boolean; toolbar?: () => HTMLElement[] }
 export type Navigate = (page: Page) => void;
@@ -470,7 +471,8 @@ export const analysisPage = (): Page => ({
         store.info?.hasMonteCarlo ? link('Monte Carlo', 'Wie sicher reicht das Depot bei schwankenden Renditen?', 'dice', monteCarloPage) : null,
         link('Frühestes Arbeitsende', 'Welches Jahr ist machbar?', 'calendar', workStopPage),
         link('Rente mit 63 oder 67?', 'Alle Kombinationen im Vergleich', 'people', pensionPage),
-        link('Stresstest Börsencrash', 'Was passiert bei einem Crash?', 'down', stressPage)),
+        link('Stresstest Börsencrash', 'Was passiert bei einem Crash?', 'down', stressPage),
+        link('Soll-Ist-Vergleich', store.actuals.length ? `${store.actuals.length} Ist-${store.actuals.length === 1 ? 'Wert' : 'Werte'} erfasst – liegt das Depot im Plan?` : 'Tatsächlichen Depotstand mit dem Plan vergleichen', 'target', actualsPage)),
       h('p', { class: 'caption pad' }, store.hasChanges ? 'Alle Analysen rechnen mit deinen geänderten Eingaben.' : 'Alle Analysen rechnen mit den Werten aus deiner Datei.'),
       section('Gespeicherte Szenarien',
         ...(store.savedScenarios.length ? store.savedScenarios.map((s) => h('div', { class: 'row scenario' },
@@ -480,6 +482,85 @@ export const analysisPage = (): Page => ({
             h('div', { class: 'caption accent' }, 'Tippen zum Laden – Übersicht und Analysen rechnen dann damit')),
           h('button', { class: 'icon-button', 'aria-label': 'Löschen', onclick: () => { if (confirm(`„${s.name}“ löschen?`)) void store.deleteScenario(s.id); } }, icon('trash'))))
           : [h('div', { class: 'row caption' }, 'Noch keine – im Reiter „Eingaben“ oben rechts speichern.')])));
+  },
+});
+
+// ---------- Soll-Ist-Vergleich ----------
+
+const signed = (v: number, f: (n: number) => string) => (v > 0 ? '+' : v < 0 ? '−' : '±') + f(Math.abs(v));
+
+const actualsPage = (): Page => ({
+  id: 'actuals', title: 'Soll-Ist-Vergleich',
+  render() {
+    const table = store.base?.years ?? null;
+    if (!table) return h('div', { class: 'page stack' }, card(h('div', { class: 'row' }, 'In der Datei wurde keine Jahrestabelle (Blatt „Simulation“) gefunden – ohne sie gibt es keinen Plan zum Vergleichen.')));
+    const cols = planColumns(table);
+    const col = cols.find((c) => c.header === store.actualColumn) ?? defaultColumn(cols);
+    if (!col) return h('div', { class: 'page stack' }, card(h('div', { class: 'row' }, 'In der Jahrestabelle gibt es keine Spalte mit „Depot“ oder „Vermögen“.')));
+    const rows = compare(table, col.index, store.actuals);
+    const latest = rows[rows.length - 1];
+    const now = new Date();
+    const suggestedYear = now.getMonth() >= 10 ? now.getFullYear() : now.getFullYear() - 1;
+    const form = { year: suggestedYear, value: null as number | null, note: '' };
+    const valueInput = h('input', { type: 'text', inputmode: 'decimal', class: 'number', placeholder: 'z. B. 265.000', 'aria-label': 'Depotstand in Euro',
+      onchange: (e: Event) => { form.value = parseGerman((e.target as HTMLInputElement).value); } }) as HTMLInputElement;
+    const save = async () => {
+      form.value = parseGerman(valueInput.value);
+      if (form.value === null || !Number.isInteger(form.year) || form.year < 1990 || form.year > 2200) { alert('Bitte Jahr und Depotstand angeben.'); return; }
+      const replaces = store.actuals.some((a) => a.year === form.year);
+      if (replaces && !confirm(`Für ${form.year} gibt es schon einen Ist-Wert. Ersetzen?`)) return;
+      await store.setActual({ year: form.year, value: form.value, ...(form.note.trim() ? { note: form.note.trim() } : {}) });
+    };
+    const input = depotInput(store.inputs);
+    const canRecalc = !!input && !!latest && latest.year >= now.getFullYear() - 1;
+    const recalc = () => {
+      if (!input || !latest) return;
+      store.setValue(input, latest.actual);
+      alert(`„${input.label}“ ist jetzt ${Fmt.euro(latest.actual)} (Ist-Wert ${latest.year}). Übersicht und Analysen rechnen damit; im Reiter „Eingaben“ lässt sich das zurücksetzen oder als Szenario speichern.`);
+    };
+    const path = store.actuals.length ? planPath(table, col.index, store.actuals) : [];
+    const chart: ChartModel = {
+      id: 'soll-ist', title: 'Depot: Plan und Ist', xAxisTitle: '', yAxisTitle: '', secondaryAxisTitle: '', stackedBars: false,
+      categories: path.map((p) => String(p.year)),
+      series: [
+        { id: 'plan', name: `Plan (${col.header})`, kind: 'line', colorHex: '0062CC', lineWidth: 2, dash: 'solid', secondaryAxis: false, values: path.map((p) => p.plan) },
+        { id: 'ist', name: 'Ist', kind: 'bar', colorHex: '2E9E5B', lineWidth: 0, dash: 'solid', secondaryAxis: false, values: path.map((p) => p.actual) },
+      ],
+    };
+    const tone = (v: number | null) => (v === null ? '' : v >= 0 ? 'green' : 'red');
+    return h('div', { class: 'page stack' },
+      latest ? card(
+        h('div', { class: 'caption' }, `Depot Ende ${latest.year}`),
+        h('div', { class: 'big-number' }, Fmt.euro(latest.actual)),
+        latest.diff === null
+          ? h('div', { class: 'small orange' }, `Für ${latest.year} hat der Plan keinen Wert.`)
+          : h('div', { class: `small strong ${tone(latest.diff)}` }, `${signed(latest.diff, Fmt.euro)} (${signed(latest.pct ?? 0, (n) => Fmt.percent(n))}) gegenüber dem Plan (${Fmt.euro(latest.plan!)})`),
+        latest.diff !== null ? h('div', { class: 'caption' }, latest.diff >= 0 ? 'Ihr liegt im Plan oder darüber.' : 'Ihr liegt unter dem Plan. Mit dem Ist-Stand neu rechnen zeigt, ob das Ziel trotzdem erreicht wird.') : null,
+        canRecalc ? h('button', { class: 'row link', onclick: recalc }, icon('sliders', 'icon accent'), ` Plan mit Ist-Stand neu rechnen („${input!.label}“ = ${Fmt.euro(latest.actual)})`) : null)
+        : card(h('div', { class: 'row caption' }, 'Noch keine Ist-Werte. Tragt unten einmal im Jahr den Depotstand zum Jahresende ein, z. B. aus dem Depotauszug.')),
+      path.length > 1 ? chartCard(chart, 'Linie = Plan laut Datei, Säulen = tatsächlicher Depotstand') : null,
+      rows.length ? section('Ist-Werte', ...[...rows].reverse().map((r) => h('div', { class: 'row column' },
+        h('div', { class: 'kv-line' }, h('span', { class: 'strong' }, `Ende ${r.year}`), h('strong', null, Fmt.euro(r.actual)),
+          h('button', { class: 'icon-button small', 'aria-label': `Ist-Wert ${r.year} löschen`, onclick: () => { if (confirm(`Ist-Wert ${r.year} löschen?`)) void store.deleteActual(r.year); } }, icon('trash'))),
+        h('div', { class: 'kv-line caption' }, h('span', null, r.plan === null ? 'Plan: kein Wert' : `Plan: ${Fmt.euro(r.plan)}`),
+          r.diff === null ? null : h('span', { class: tone(r.diff) }, `${signed(r.diff, Fmt.euro)} (${signed(r.pct ?? 0, (n) => Fmt.percent(n))})`)),
+        r.note ? h('div', { class: 'caption' }, r.note) : null))) : null,
+      section('Ist-Wert erfassen',
+        h('div', { class: 'input-row' }, h('div', { class: 'input-label' }, h('span', null, 'Jahr (Stand zum 31.12.)')),
+          h('div', { class: 'number-field' }, h('input', { type: 'text', inputmode: 'numeric', class: 'number', value: String(form.year), 'aria-label': 'Jahr',
+            onchange: (e: Event) => { form.year = parseInt((e.target as HTMLInputElement).value.replace(/\D/g, ''), 10); } }))),
+        h('div', { class: 'input-row' }, h('div', { class: 'input-label' }, h('span', null, 'Depotstand')),
+          h('div', { class: 'number-field' }, valueInput, h('span', { class: 'unit' }, '€'))),
+        h('div', { class: 'input-row' }, h('div', { class: 'input-label' }, h('span', null, 'Notiz (optional)')),
+          h('input', { type: 'text', class: 'search', placeholder: 'z. B. inkl. Tagesgeld', 'aria-label': 'Notiz', onchange: (e: Event) => { form.note = (e.target as HTMLInputElement).value; } })),
+        h('button', { class: 'row link', onclick: () => { void save(); } }, icon('plus', 'icon accent'), ' Ist-Wert speichern')),
+      section('Verglichen wird mit',
+        cols.length > 1 ? h('div', { class: 'input-row' }, h('select', { class: 'select', 'aria-label': 'Spalte der Jahrestabelle',
+          onchange: (e: Event) => { void store.setActualColumn((e.target as HTMLSelectElement).value); } },
+          ...cols.map((c) => h('option', { value: c.header, selected: c.header === col.header }, c.header)))) : h('div', { class: 'row' }, col.header),
+        h('div', { class: 'row caption' }, col.real
+          ? 'Diese Spalte ist in heutigen € (inflationsbereinigt). Ein Depotauszug zeigt nominale €, der Ist-Wert wirkt dadurch höher. Besser eine Spalte ohne „heutige €“ wählen, falls vorhanden.'
+          : 'Soll ist der Plan laut eurer Excel-Datei (ohne geänderte Eingaben). Die Ist-Werte bleiben verschlüsselt auf dem iPhone und kommen bei „Excel-Datei sichern“ als Blatt „App-Ist-Werte“ mit in die Datei.')));
   },
 });
 
@@ -729,8 +810,9 @@ export const dataPage = (onImport: () => void, onDelete: () => void, securityInf
         store.errorMessage ? h('div', { class: 'row red small' }, store.errorMessage) : null) : null,
       info ? section('Sicherung',
         ...exportButton('backup', 'Als Excel-Datei sichern (mit Szenarien)'),
-        h('div', { class: 'row caption' }, `${store.backupAt ? `Zuletzt gesichert am ${Fmt.date(store.backupAt)}. ` : 'Noch nicht gesichert. '}Deine Datei mit den Werten aus Excel plus Blatt „App-Szenarien“ mit ${store.savedScenarios.length === 1 ? 'dem gespeicherten Szenario' : `den ${store.savedScenarios.length} gespeicherten Szenarien`}${store.hasChanges ? ' und deinen ungespeicherten Änderungen' : ''}. In Google Drive die alte Datei damit ersetzen; beim nächsten Import (auch auf dem anderen iPhone) kommen die Szenarien zurück.`),
-        store.importedScenarios ? h('div', { class: 'row caption green' }, `${store.importedScenarios === 1 ? '1 Szenario' : `${store.importedScenarios} Szenarien`} aus der Datei übernommen.`) : null) : null,
+        h('div', { class: 'row caption' }, `${store.backupAt ? `Zuletzt gesichert am ${Fmt.date(store.backupAt)}. ` : 'Noch nicht gesichert. '}Deine Datei mit den Werten aus Excel plus Blatt „App-Szenarien“ mit ${store.savedScenarios.length === 1 ? 'dem gespeicherten Szenario' : `den ${store.savedScenarios.length} gespeicherten Szenarien`}${store.hasChanges ? ' und deinen ungespeicherten Änderungen' : ''}${store.actuals.length ? ', dazu Blatt „App-Ist-Werte“ mit den Ist-Werten' : ''}. In Google Drive die alte Datei damit ersetzen; beim nächsten Import (auch auf dem anderen iPhone) kommen die Szenarien zurück.`),
+        store.importedScenarios ? h('div', { class: 'row caption green' }, `${store.importedScenarios === 1 ? '1 Szenario' : `${store.importedScenarios} Szenarien`} aus der Datei übernommen.`) : null,
+        store.importedActuals ? h('div', { class: 'row caption green' }, `${store.importedActuals === 1 ? '1 Ist-Wert' : `${store.importedActuals} Ist-Werte`} aus der Datei übernommen.`) : null) : null,
       info ? section(null,
         h('button', { class: 'nav-row', onclick: () => navigate(logPage()) }, h('span', { class: 'grow' }, `Updates-Log (${store.logEntries.length} Einträge)`), icon('back', 'icon chevron')),
         store.guide.length ? h('button', { class: 'nav-row', onclick: () => navigate(textPage('Anleitung', store.guide)) }, h('span', { class: 'grow' }, 'Anleitung'), icon('back', 'icon chevron')) : null,

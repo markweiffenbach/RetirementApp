@@ -69,6 +69,7 @@ const ICONS: Record<string, string> = {
   face: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9v1M15 9v1M12 9v4h-1M9 16c2 1.5 4 1.5 6 0',
   key: 'M15 7a4 4 0 1 1-3.9 5H3v3h3v3h3v-3h2.1A4 4 0 0 1 15 7z',
   wifioff: 'M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5-2.7M19 13a10 10 0 0 0-2.5-1.8M12 20h.01',
+  plus: 'M12 5v14M5 12h14',
   phone: 'M7 2h10v20H7zM11 18h2',
 };
 
@@ -121,6 +122,8 @@ export function parseGerman(text: string): number | null {
   if (!t) return null;
   let s = t;
   if (s.includes(',')) s = s.replaceAll('.', '').replace(',', '.');
+  else if (/^[-−]?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replaceAll('.', ''); // „268.000“ = 268 Tausend
+  s = s.replace('−', '-');
   const n = Number(s);
   return isFinite(n) ? n : null;
 }

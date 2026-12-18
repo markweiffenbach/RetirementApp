@@ -6,7 +6,8 @@ import { Calculation, numKey } from '../src/core/calc';
 import { runConsistency } from '../src/core/consistency';
 import { loadWorkbook } from '../src/core/loader';
 import { CK, Workbook } from '../src/core/model';
-import { inputItems } from '../src/core/plan';
+import { buildYearTable, inputItems } from '../src/core/plan';
+import { ACTUALS_SHEET, actualRows, compare, defaultColumn, depotInput, mergeActuals, planColumns, planPath, putActual, readActuals } from '../src/core/actuals';
 import { SCENARIO_SHEET, mergeScenarios, readScenarios, scenarioRows } from '../src/core/scenariosheet';
 import { StoredValue, Value, loadValue, storeValue } from '../src/core/values';
 import { a1, parseAddress } from '../src/core/xlsx';
@@ -113,6 +114,37 @@ test('Szenario als Excel-Datei: Werte, Ergebnisse und Szenarien-Blatt', async ()
   const out2 = await loadWorkbook(again.slice());
   assert.equal(out2.sheets.length, 4);
   assert.equal(readScenarios(out2).length, 1);
+});
+
+test('Soll-Ist-Vergleich: Plan-Spalte, Abweichung, Excel-Blatt', async () => {
+  const table = buildYearTable(new Calculation(wb))!;
+  const cols = planColumns(table);
+  assert.deepEqual(cols.map((c) => c.header), ['Depot Ende']);
+  const col = defaultColumn(cols)!;
+  // Vorschlag: nominal vor „heutige €“, Depot vor Vermögen
+  const pick = defaultColumn([{ index: 1, header: 'Vermögen gesamt', real: false }, { index: 2, header: 'Depot Jahresende (heutige €)', real: true }, { index: 3, header: 'Depot Jahresende', real: false }]);
+  assert.equal(pick!.header, 'Depot Jahresende');
+  let ist = putActual([], { year: 2028, value: 270000 });
+  ist = putActual(ist, { year: 2027, value: 280000, note: 'mit Tagesgeld' });
+  ist = putActual(ist, { year: 2028, value: 260000 });
+  assert.deepEqual(ist.map((a) => a.year), [2027, 2028]);
+  const rows = compare(table, col.index, [...ist, { year: 1999, value: 1 }]);
+  assert.equal(rows[0].plan, null, 'kein Planjahr → keine Abweichung');
+  assert.equal(rows[1].plan, 262500);
+  assert.equal(rows[1].diff, 17500);
+  assert.ok(Math.abs(rows[1].pct! - 17500 / 262500) < 1e-12);
+  assert.equal(rows[2].diff, 260000 - 275625);
+  const path = planPath(table, col.index, ist);
+  assert.deepEqual([path[0].year, path[path.length - 1].year], [2027, 2033]);
+  assert.equal(path[1].actual, 260000);
+  assert.equal(depotInput(inputItems(wb))!.label, 'Depot heute');
+  // In die Excel-Sicherung und zurück
+  const bytes = await patchWorkbook(FIXTURE.slice(), [], [], [{ name: ACTUALS_SHEET, rows: actualRows(ist) }]);
+  const back = readActuals(await loadWorkbook(bytes.slice()));
+  assert.deepEqual(back, ist);
+  const merged = mergeActuals([{ year: 2028, value: 1 }], back);
+  assert.equal(merged.added, 1, 'in der App erfasste Jahre bleiben');
+  assert.deepEqual(merged.list, [{ year: 2027, value: 280000, note: 'mit Tagesgeld' }, { year: 2028, value: 1 }]);
 });
 
 let failed = 0;

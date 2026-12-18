@@ -10,6 +10,7 @@ import {
 } from './core/plan';
 import { StoredValue, Value, loadValue, storeValue } from './core/values';
 import { readScenarios } from './core/scenariosheet';
+import { readActuals } from './core/actuals';
 import { a1 } from './core/xlsx';
 
 let workbook: Workbook | null = null;
@@ -45,6 +46,7 @@ const handlers: Record<string, (p: any) => unknown | Promise<unknown>> = {
       },
       inputs,
       scenarios: readScenarios(wb),
+      actuals: readActuals(wb),
     };
   },
   snapshot(p: { overrides: Overrides }) {
