@@ -134,8 +134,9 @@ export function inputItems(wb: Workbook): InputItem[] {
     const hint = concatText(sheet.cell(row, 5)?.cached ?? null);
     let control = makeControl(valueCell.kind === CK.Const, valueCell.value, unit, sheet.validation(row, 3),
       compared.get(keyString(key)) ?? new Set(), wb.style(valueCell));
-    // Jahreszahl ohne Einheit „Jahr“, aber mit „(Jahr)“ in der Beschriftung: als Jahr zeigen (2032 statt 2.032).
-    if (control.type === 'number' && !unit && /\(jahr\)/i.test(label) && Number.isInteger(valueCell.value) && (valueCell.value as number) >= 1900 && (valueCell.value as number) <= 2200) {
+    // Jahreszahl ohne Einheit „Jahr“, deren Beschriftung nach einem Jahr klingt („Arbeitsende (Jahr)“, „Zieljahr“,
+    // „Geld soll reichen bis“): als Jahr zeigen (2032 statt 2.032). Beträge („… pro Jahr“) bleiben Zahlen.
+    if (control.type === 'number' && !unit && looksLikeYearLabel(label) && Number.isInteger(valueCell.value) && (valueCell.value as number) >= 1900 && (valueCell.value as number) <= 2200) {
       control = { type: 'year', min: control.min, max: control.max };
     }
     if (control.type !== 'computed' && isFixedFact(label)) control = { type: 'fixed' };
@@ -143,6 +144,13 @@ export function inputItems(wb: Workbook): InputItem[] {
     items.push({ key, id: keyString(key), section, label, unit, hint, control, original });
   }
   return items;
+}
+
+/** Beschriftung einer Jahreszahl – aber keine Beträge oder Raten „pro Jahr“. */
+export function looksLikeYearLabel(label: string): boolean {
+  const l = label.toLowerCase();
+  if (/(€|euro|betrag|rate\b|sparrate|pro jahr|je jahr|im jahr|jährlich|monat|ausgaben|einnahm|gehalt|summe|zuschuss|kosten|beitrag|rente pro|rendite|anzahl|dauer|dividende|jahre\b)/.test(l)) return false;
+  return /jahr/.test(l) || /(beginn|start)/.test(l) || /ende\b/.test(l) || /\b(bis|ab|ziel)\b/.test(l);
 }
 
 function isFixedFact(label: string): boolean {

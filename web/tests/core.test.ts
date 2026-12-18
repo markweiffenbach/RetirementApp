@@ -6,7 +6,7 @@ import { Calculation, numKey } from '../src/core/calc';
 import { runConsistency } from '../src/core/consistency';
 import { loadWorkbook } from '../src/core/loader';
 import { CK, Workbook } from '../src/core/model';
-import { buildYearTable, inputItems } from '../src/core/plan';
+import { buildYearTable, inputItems, looksLikeYearLabel } from '../src/core/plan';
 import { ACTUALS_SHEET, actualRows, compare, defaultColumn, depotInput, mergeActuals, planColumns, planPath, putActual, readActuals } from '../src/core/actuals';
 import { SCENARIO_SHEET, mergeScenarios, readScenarios, scenarioRows } from '../src/core/scenariosheet';
 import { StoredValue, Value, loadValue, storeValue } from '../src/core/values';
@@ -57,6 +57,13 @@ test('Eingaben erkennen', () => {
   assert.equal(by('Geburtsjahr').control.type, 'fixed');
   assert.equal(by('Depot heute').original, 250000);
   assert.equal(by('Arbeitsende (Jahr)').section, 'Zentrale Annahmen');
+});
+
+test('Jahreszahlen in Eingaben erkennen, Beträge nicht', () => {
+  for (const l of ['Arbeitsende (Jahr)', 'Zieljahr', 'Geld soll reichen bis', 'Rentenbeginn', 'Jahr des Hausverkaufs', 'Erbe ab'])
+    assert.ok(looksLikeYearLabel(l), l);
+  for (const l of ['Ausgaben pro Jahr', 'Zuschuss je Jahr', 'Sparrate', 'Rente pro Jahr (netto)', 'Rendite Depot', 'Anzahl Jahre', 'Depot heute', 'Kosten bis zum Einzug', 'Dividende'])
+    assert.ok(!looksLikeYearLabel(l), l);
 });
 
 test('Geänderte Eingaben rechnen alles Abhängige neu', () => {
