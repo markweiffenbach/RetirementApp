@@ -17,7 +17,7 @@ ohne Ablaufdatum und ohne Developer-Account: Die Excel-Datei wird auf dem iPhone
 
 | Reiter | Inhalt |
 | --- | --- |
-| **Übersicht** | Ampel „Plan trägt?“ und dein **Dashboard-Blatt** mit Kennzahl-Kacheln, wichtigsten Erkenntnissen und Diagrammen – immer mit den aktuellen Eingaben berechnet; geänderte Kacheln zeigen zusätzlich den Wert laut Datei |
+| **Übersicht** | Ampel „Plan trägt?“ und dein **Dashboard-Blatt** mit Kennzahl-Kacheln, wichtigsten Erkenntnissen und Diagrammen – immer mit den aktuellen Eingaben berechnet; geänderte Kacheln zeigen zusätzlich den Wert laut Datei; **„Übersicht drucken“**: der Plan auf höchstens zwei DIN-A4-Seiten (Ampel, Depotverlauf, Kennzahlen, Annahmen, Soll-Ist, Jahre im Überblick) über den Druckdialog bzw. als PDF |
 | **Eingaben** | **Alle Eingaben aus dem Blatt „Eingaben“** zum Ändern (Auswahllisten, Prozent, Jahre, Beträge). Übersicht, Analysen und Jahre rechnen sofort mit den Formeln deiner Datei neu. Geänderte Eingaben bleiben auch nach einem Neustart erhalten; Stände lassen sich speichern. |
 | **Analysen** | Dein **Monte-Carlo-Blatt** (1.000 Renditepfade, neu gerechnet), frühestes machbares Arbeitsende, alle Kombinationen Rente mit 63/67, Stresstest Börsencrash, **Soll-Ist-Vergleich** (tatsächlicher Depotstand zum Jahresende gegen den Plan laut Datei, Abweichung in € und %, Grafik, „Plan mit Ist-Stand neu rechnen“; Ist-Werte in der Excel-Sicherung als Blatt „App-Ist-Werte“, `web/src/core/actuals.ts`), gespeicherte Szenarien |
 | **Jahre** | Jahr-für-Jahr-Tabelle aus dem Blatt „Simulation“ mit allen Spalten |

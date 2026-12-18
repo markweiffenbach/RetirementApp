@@ -177,7 +177,7 @@ const pickingFile = () => pickingFileSince > 0 && Date.now() - pickingFileSince 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
     document.body.classList.add('shielded');
-    if (!pickingFile()) lock();
+    if (!pickingFile() && !(store.externalSince && Date.now() - store.externalSince < 180_000)) lock();
   } else document.body.classList.remove('shielded');
 });
 window.addEventListener('pagehide', () => { document.body.classList.add('shielded'); lock(); });

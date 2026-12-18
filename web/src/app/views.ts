@@ -11,6 +11,8 @@ import {
 import { Fmt, h, icon, parseGerman } from './dom';
 import { ExportKind, store } from './store';
 import { compare, defaultColumn, depotInput, planColumns, planPath } from '../core/actuals';
+import { planSheet } from './printplan';
+import { preview, printSheet } from '../shared/print';
 
 export interface Page { id: string; title: string; render: () => HTMLElement; large?: boolean; toolbar?: () => HTMLElement[] }
 export type Navigate = (page: Page) => void;
@@ -65,6 +67,8 @@ export const dashboardPage = (): Page => ({
       otherCharts.length ? disclosure('Diagramme aus dem Sheet', () => otherCharts.map((c) => chartCard(c, sub, c.categories.length > 12 ? 320 : 260))) : null,
       current.timeline.length ? timelineCard(current.timeline) : null,
       reportView(strip(blocks.slice(split)), comparison, sub),
+      h('button', { class: 'nav-row', onclick: () => navigate(printPage()) }, icon('doc', 'icon accent big'),
+        h('div', { class: 'grow' }, h('div', { class: 'headline small' }, 'Übersicht drucken'), h('div', { class: 'caption' }, 'Der Plan auf zwei Seiten, auch als PDF')), icon('back', 'icon chevron')),
     );
   },
 });
@@ -482,6 +486,23 @@ export const analysisPage = (): Page => ({
             h('div', { class: 'caption accent' }, 'Tippen zum Laden – Übersicht und Analysen rechnen dann damit')),
           h('button', { class: 'icon-button', 'aria-label': 'Löschen', onclick: () => { if (confirm(`„${s.name}“ löschen?`)) void store.deleteScenario(s.id); } }, icon('trash'))))
           : [h('div', { class: 'row caption' }, 'Noch keine – im Reiter „Eingaben“ oben rechts speichern.')])));
+  },
+});
+
+// ---------- Ausdruck ----------
+
+const printPage = (): Page => ({
+  id: 'print', title: 'Übersicht drucken',
+  render() {
+    if (!store.current || !store.base) return h('div');
+    return h('div', { class: 'page stack' },
+      card(h('div', { class: 'card-title' }, 'Der Plan auf zwei Seiten'),
+        h('p', { class: 'small' }, 'Kennzahlen, Depotverlauf, Zeitstrahl, wichtigste Annahmen, Soll-Ist-Vergleich und die Jahre im Überblick – für Bank- oder Beratungsgespräche und den jährlichen Rückblick.'),
+        h('p', { class: 'caption' }, `${store.hasChanges ? 'Mit deinen geänderten Eingaben. ' : ''}Als PDF: im Druckmenü auf „Teilen“ tippen → „In Dateien sichern“. Ein PDF ist nicht verschlüsselt – nicht per E-Mail versenden oder offen in der Cloud ablegen.`)),
+      h('button', { class: 'primary', onclick: () => printSheet(planSheet(), { onOpen: () => { store.externalSince = Date.now(); }, onClose: () => { store.externalSince = 0; } }) },
+        icon('doc'), ' Drucken oder als PDF sichern'),
+      h('p', { class: 'caption pad' }, 'Vorschau (verkleinert):'),
+      preview(planSheet()));
   },
 });
 

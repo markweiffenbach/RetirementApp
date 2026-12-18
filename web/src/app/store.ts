@@ -277,6 +277,8 @@ export class PlanStore {
   /** Szenarien, die beim letzten Laden im Blatt „App-Szenarien“ standen, und wie viele davon neu waren. */
   private fileScenarios: ScenarioRecord[] = [];
   importedScenarios = 0;
+  /** Druckdialog offen: dann nicht sperren, wenn die Seite kurz unsichtbar wird. */
+  externalSince = 0;
 
   // ---------- Soll-Ist-Vergleich ----------
 
