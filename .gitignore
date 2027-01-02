@@ -1,0 +1,22 @@
+# ---------------------------------------------------------------
+# DATENSCHUTZ: Niemals persönliche Finanzdaten ins Repository!
+# Die Excel-Datei wird ausschließlich auf dem iPhone importiert.
+# ---------------------------------------------------------------
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.numbers
+*.ods
+*.json.private
+# Ausnahme: erfundene Test-Arbeitsmappe
+!web/tests/fixtures/*.xlsx
+
+# macOS
+.DS_Store
+
+# Web-App (PWA)
+web/node_modules/
+web/dist/
+.check.js
+web/.test/
